@@ -1,0 +1,24 @@
+# Monthly, yearly and lifetime energy counters derived from the inverter's
+# daily energy sensor. The inverter itself only reports the energy of the
+# current day, so these counters live in Home Assistant.
+#
+# Add this block to configuration.yaml (or create the three helpers in the UI
+# under Settings > Devices & services > Helpers > Utility Meter with the same
+# names), then restart Home Assistant. Replace 30ca0390 with your serial.
+#
+# The daily sensor has state_class total_increasing, so the utility meter
+# treats its drop to 0 at the start of a day as a reset and keeps counting.
+# The meters start at 0 when they are created; energy before that is not
+# included.
+utility_meter:
+  nep_ertrag_monat:
+    name: NEP Ertrag Monat
+    source: sensor.nep_bdm_30ca0390_daily_energy
+    cycle: monthly
+  nep_ertrag_jahr:
+    name: NEP Ertrag Jahr
+    source: sensor.nep_bdm_30ca0390_daily_energy
+    cycle: yearly
+  nep_ertrag_total:
+    name: NEP Ertrag Total
+    source: sensor.nep_bdm_30ca0390_daily_energy

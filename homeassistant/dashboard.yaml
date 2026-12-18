@@ -51,6 +51,26 @@ views:
             icon: mdi:counter
             color: amber
 
+          # The next three tiles need the utility_meter helpers from
+          # utility_meter.yaml. Remove them if you do not create the helpers.
+          - type: tile
+            entity: sensor.nep_ertrag_monat
+            name: Dieser Monat
+            icon: mdi:calendar-month
+            color: amber
+
+          - type: tile
+            entity: sensor.nep_ertrag_jahr
+            name: Dieses Jahr
+            icon: mdi:calendar
+            color: amber
+
+          - type: tile
+            entity: sensor.nep_ertrag_total
+            name: Gesamt
+            icon: mdi:sigma
+            color: amber
+
           - type: tile
             entity: sensor.nep_bdm_30ca0390_operating_mode
             name: Betriebsart
@@ -104,6 +124,18 @@ views:
             chart_type: bar
             period: day
             days_to_show: 30
+            stat_types:
+              - change
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_daily_energy
+                name: Wh
+
+          # Monthly bars from long-term statistics; no helper needed.
+          - type: statistics-graph
+            title: Ertrag pro Monat
+            chart_type: bar
+            period: month
+            days_to_show: 365
             stat_types:
               - change
             entities:

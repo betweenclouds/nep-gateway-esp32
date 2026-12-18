@@ -50,6 +50,7 @@ src/mqtt_publisher.cpp         MQTT, Home-Assistant-Discovery, Puffer bei Ausfal
 test/test_native/              Unity-Tests für den Parser (laufen auf dem PC)
 tools/send_test_packet.py      schickt ein Testpaket an das Gateway
 homeassistant/dashboard.yaml   fertiges Lovelace-Dashboard
+homeassistant/utility_meter.yaml  Helfer für Monats-, Jahres- und Gesamtertrag
 ```
 
 ## Einrichtung
@@ -327,9 +328,9 @@ Setup-Formular. Die IP steht im seriellen Monitor
 ## Dashboard in Home Assistant
 
 In `homeassistant/dashboard.yaml` liegt ein fertiges Dashboard mit
-Standardkarten (ohne HACS): Leistungs-Gauge, Tagesertrag, Betriebsart, Strom je
-Eingang, Verlaufsgrafiken, Ertrag pro Tag als Balken und eine Warnung bei
-Störung.
+Standardkarten (ohne HACS): Leistungs-Gauge, Tages-, Monats-, Jahres- und
+Gesamtertrag, Betriebsart, Strom je Eingang, Verlaufsgrafiken, Ertrag pro Tag
+und pro Monat als Balken und eine Warnung bei Störung.
 
 Einrichten: *Einstellungen → Dashboards → Dashboard hinzufügen → Neues
 Dashboard von Grund auf*, dann öffnen, *Bearbeiten → ⋮ → Raw-Konfigurationseditor*,
@@ -340,7 +341,29 @@ Gateways). Die Entitäts-IDs folgen dem Schema
 *Einstellungen → Geräte → NEP BDM (<serial>)*.
 
 Für das Energie-Dashboard von HA eignet sich `Daily Energy` als
-Solarproduktion (*Einstellungen → Dashboards → Energie → Solarmodule*).
+Solarproduktion (*Einstellungen → Dashboards → Energie → Solarmodule*). Das
+Energie-Dashboard zeigt damit von sich aus Tages-, Wochen-, Monats- und
+Jahreswerte.
+
+### Monats-, Jahres- und Gesamtertrag
+
+Der Wechselrichter meldet nur den Tagesertrag. Die Kacheln *Dieser Monat*,
+*Dieses Jahr* und *Gesamt* im Dashboard brauchen deshalb drei
+Utility-Meter-Helfer in HA, die aus dem Tageszähler weiterzählen. Der Block
+dafür steht in `homeassistant/utility_meter.yaml`: in die `configuration.yaml`
+übernehmen (Seriennummer anpassen) und HA neu starten. Alternativ die drei
+Helfer unter *Einstellungen → Geräte & Dienste → Helfer → Utility Meter*
+anlegen, mit den Namen `NEP Ertrag Monat`, `NEP Ertrag Jahr` und
+`NEP Ertrag Total`, Quelle `Daily Energy`, Zyklus monatlich, jährlich bzw.
+keiner. Die Entitäts-IDs lauten dann `sensor.nep_ertrag_monat`,
+`sensor.nep_ertrag_jahr` und `sensor.nep_ertrag_total`.
+
+Die Zähler beginnen bei 0, wenn sie angelegt werden; der nächtliche Reset des
+Tageszählers wird korrekt als neuer Tag erkannt. Sie zählen in Wh. Wer kWh
+sehen will, stellt die Anzeigeeinheit in den Einstellungen der jeweiligen
+Entität um. Wer die Helfer nicht anlegt, löscht die drei Kacheln aus dem
+Dashboard. Die Balkengrafik *Ertrag pro Monat* braucht keinen Helfer, sie
+kommt aus den Langzeitstatistiken des Tageszählers.
 
 ## Testen ohne Wechselrichter
 
