@@ -38,13 +38,14 @@ PlatformIO-Plattform `espressif32` liefert nur den Core 2.x, deshalb verwendet
 
 ```
 platformio.ini
-include/secrets.example.h      Vorlage für Zugangsdaten
+include/secrets.example.h      optionale Werksvorgaben für Zugangsdaten
 include/config.h               nicht geheime Konstanten (AP-IP, Topics, Zeitzone, ...)
 lib/NepProtocol/               reiner C++-Parser für das 45-Byte-Paket, ohne Arduino
-src/main.cpp                   setup/loop, Watchdog, OTA
+src/main.cpp                   setup/loop, Watchdog, OTA, Reset-Taste
+src/settings.cpp               Einstellungen im NVS, Werksvorgaben
 src/wifi_manager.cpp           WLAN AP+STA, DHCP-DNS-Option, Ereignis-Log
 src/dns_hijack.cpp             Wildcard-DNS auf dem AP
-src/http_gateway.cpp           eigener HTTP-Server für POST /i.php und Statusseite
+src/http_gateway.cpp           eigener HTTP-Server: POST /i.php, Statusseite, Setup-Formular
 src/time_sync.cpp              NTP und Zeitformat des Wechselrichters
 src/mqtt_publisher.cpp         MQTT, Home-Assistant-Discovery, Puffer bei Ausfall
 test/test_native/              Unity-Tests für den Parser (laufen auf dem PC)
@@ -63,36 +64,17 @@ python3 -m venv ~/.pio-venv
 export PATH=~/.pio-venv/bin:$PATH
 ```
 
-### 2. Zugangsdaten eintragen
-
-```sh
-cp include/secrets.example.h include/secrets.h
-```
-
-In `include/secrets.h` eintragen:
-
-| Makro | Bedeutung |
-|---|---|
-| `WIFI_STA_SSID` / `WIFI_STA_PASS` | Heim-WLAN (2.4 GHz) |
-| `WIFI_AP_SSID` / `WIFI_AP_PASS` | Access Point für den Wechselrichter, WPA2, mindestens 8 Zeichen |
-| `MQTT_HOST` / `MQTT_PORT` | Adresse von Home Assistant bzw. des Mosquitto-Brokers |
-| `MQTT_USER` / `MQTT_PASS` | MQTT-Benutzer (siehe unten) |
-| `OTA_ENABLED` / `OTA_PASSWORD` | Over-the-Air-Updates, Zeile `OTA_ENABLED` auskommentieren zum Abschalten |
-
-`include/secrets.h` steht in `.gitignore` und wird nie eingecheckt.
-
-Weitere Einstellungen wie AP-IP, Zeitzone, NTP-Server, MQTT-Topics und
-Watchdog-Timeout stehen in `include/config.h`. Die Zeitzone ist auf
-Europe/Zurich (`CET-1CEST,M3.5.0,M10.5.0/3`) voreingestellt.
-
-### 3. Tests und Build
+### 2. Tests und Build
 
 ```sh
 pio test -e native          # Parser-Tests auf dem PC
 pio run                     # Firmware für den XIAO ESP32-C6 bauen
 ```
 
-### 4. Flashen
+Zugangsdaten müssen nicht in die Firmware. Sie werden nach dem Flashen über
+das Setup-Formular eingegeben (nächster Abschnitt).
+
+### 3. Flashen
 
 XIAO per USB-C anschliessen. Beim ersten Flashen oder wenn der Port nicht
 erkannt wird: die Taste **BOOT** gedrückt halten, kurz **RESET** drücken, BOOT
@@ -104,10 +86,65 @@ pio device monitor          # serieller Monitor, 115200 Baud
 ```
 
 Der XIAO ESP32-C6 meldet sich über die native USB-Schnittstelle, der serielle
-Monitor läuft also über denselben USB-Anschluss. Nach dem ersten Flashen sind
-Updates auch per OTA möglich: `pio run -t upload --upload-port nep-gateway.local`
-(mit `upload_protocol = espota` und `upload_flags = --auth=<OTA_PASSWORD>` in
-`platformio.ini`).
+Monitor läuft also über denselben USB-Anschluss.
+
+### 4. Ersteinrichtung über das Setup-Formular
+
+Nach dem ersten Start, nach einem Zurücksetzen oder nach `pio run -t erase`
+läuft das Gateway im **Setup-Modus**. Im seriellen Monitor steht dann
+`SETUP MODE: join AP 'nep-gateway-xxxxxx' (password 'nepgateway')`.
+
+1. Mit Laptop oder Handy mit dem WLAN `nep-gateway-xxxxxx` verbinden,
+   Passwort `nepgateway`. Die sechs Zeichen stammen aus der MAC-Adresse des
+   Boards.
+2. Im Browser `http://192.168.4.1/` öffnen. Jede andere Adresse leitet im
+   Setup-Modus ebenfalls dorthin um.
+3. Eintragen:
+   - **Home WiFi**: SSID und Passwort des Heim-WLANs (nur 2.4 GHz)
+   - **Access point**: SSID und Passwort, mit denen sich der Wechselrichter
+     verbindet. Vorgabe ist `nep-gateway-xxxxxx` / `nepgateway`, kann so
+     bleiben, sollte aber ein eigenes Passwort bekommen (mindestens 8 Zeichen).
+   - **MQTT broker**: Adresse von Home Assistant, Port 1883, Benutzer und
+     Passwort (siehe Mosquitto-Abschnitt). Leerer Host schaltet MQTT ab.
+   - **OTA password**: Passwort für Updates über WLAN, leer lassen schaltet
+     OTA ab.
+4. **Save and restart** klicken. Das Gateway startet neu, verbindet sich mit
+   dem Heim-WLAN und holt die Zeit per NTP.
+
+Die Einstellungen liegen im NVS-Bereich des Flash und überleben ein normales
+Firmware-Update per `pio run -t upload`.
+
+**Tippfehler-Absicherung:** Das Formular bleibt unter `http://192.168.4.1/config`
+erreichbar, bis sich das Gateway zum ersten Mal erfolgreich im Heim-WLAN
+angemeldet hat. Klappt die Verbindung nicht, einfach wieder mit dem AP
+verbinden und die Daten korrigieren. Nach der ersten erfolgreichen
+Verbindung ist das Formular gesperrt und antwortet mit 404. So braucht es
+kein Admin-Passwort: Wer das Gateway umkonfigurieren will, braucht
+physischen Zugriff auf die BOOT-Taste.
+
+**Zurücksetzen:** Die Taste **BOOT** gedrückt halten, während das Board
+Strom bekommt (oder RESET drücken), und drei Sekunden halten. Das Log meldet
+`Settings erased`, das Gateway startet im Setup-Modus. Alternativ löscht
+`pio run -t erase` den gesamten Flash.
+
+**Werksvorgaben in der Firmware (optional):** Wer Zugangsdaten lieber fest
+einbaut, kopiert `include/secrets.example.h` nach `include/secrets.h` und
+füllt sie aus. Ist dort eine Heim-WLAN-SSID eingetragen, überspringt das
+Gateway den Setup-Modus. Gespeicherte Werte aus dem Formular haben Vorrang.
+`include/secrets.h` steht in `.gitignore`.
+
+Weitere Einstellungen wie AP-IP, Zeitzone, NTP-Server, MQTT-Topics und
+Watchdog-Timeout stehen in `include/config.h`. Die Zeitzone ist auf
+Europe/Zurich (`CET-1CEST,M3.5.0,M10.5.0/3`) voreingestellt.
+
+### 5. Updates per OTA
+
+Ist ein OTA-Passwort gesetzt, lassen sich Updates über das Heim-WLAN
+einspielen:
+
+```sh
+pio run -t upload --upload-port nep-gateway.local --upload-protocol espota --upload-flags --auth=<OTA-Passwort>
+```
 
 ## Wechselrichter mit dem Gateway verbinden
 
@@ -116,13 +153,16 @@ dem Heim-WLAN. Dazu wird er wie bei der normalen Inbetriebnahme über seinen
 Konfigurationsmodus eingerichtet, nur mit den AP-Daten des Gateways:
 
 1. Gateway einschalten und warten, bis im seriellen Monitor `AP started` steht.
+   Der AP läuft auch im Setup-Modus, die Ersteinrichtung muss aber zuerst
+   abgeschlossen sein, sonst hat das Gateway keine Uhrzeit für den
+   Wechselrichter.
 2. Wechselrichter in den Konfigurationsmodus versetzen. Bei den BDM-Modellen
    geschieht das über die NEP-App (NEPViewer / „Micro Inverter Setup“) oder
    über den WLAN-Hotspot des Wechselrichters (`MI-xxxxxxxx` o. ä.): mit dem
    Handy mit diesem Hotspot verbinden und im Browser `10.10.100.254` öffnen,
    Standard-Login `admin` / `admin`.
-3. Als WLAN-Netz die SSID aus `WIFI_AP_SSID` und das Passwort aus `WIFI_AP_PASS`
-   eintragen und speichern. DHCP eingeschaltet lassen.
+3. Als WLAN-Netz die SSID und das Passwort aus dem Abschnitt *Access point*
+   des Setup-Formulars eintragen und speichern. DHCP eingeschaltet lassen.
 4. Nach dem Neustart des Wechselrichters erscheinen im seriellen Monitor die
    Zeilen `AP client joined: MAC ...` und `AP DHCP lease: MAC ... -> IP 192.168.4.x`.
    Kurz darauf trifft die erste Anfrage auf `POST /i.php` ein, typischerweise
@@ -145,7 +185,8 @@ verbindet sich neu.
    **Mosquitto broker** installieren und starten.
 2. Unter *Einstellungen → Personen → Benutzer* einen eigenen Benutzer für das
    Gateway anlegen, z. B. `nepgw` mit einem Passwort. Mosquitto verwendet die
-   HA-Benutzer zur Anmeldung. Diese Daten gehören in `MQTT_USER` / `MQTT_PASS`.
+   HA-Benutzer zur Anmeldung. Diese Daten gehören ins Setup-Formular unter
+   *MQTT broker*.
 3. Unter *Einstellungen → Geräte & Dienste* die Integration **MQTT**
    hinzufügen und mit dem Mosquitto-Add-on verbinden, falls das nicht
    automatisch geschieht. Discovery ist standardmässig aktiv.
@@ -185,9 +226,10 @@ täglich auf null gesetzt.
 
 ## Statusseite
 
-Im Heim-WLAN ist unter `http://<IP des Gateways>/` eine kleine Statusseite
-erreichbar: Uhrzeit und NTP-Status, WLAN- und MQTT-Status, letzter AP-Client,
-Paketzähler und die letzten Messwerte. Die IP steht im seriellen Monitor
+Im Heim-WLAN und im AP ist unter `http://<IP des Gateways>/` eine kleine
+Statusseite erreichbar: Uhrzeit und NTP-Status, WLAN- und MQTT-Status, letzter
+AP-Client, Paketzähler und die letzten Messwerte. Solange das Heim-WLAN noch
+nie erreicht wurde, verlinkt sie auf das Setup-Formular. Die IP steht im seriellen Monitor
 (`STA got IP ...`) oder in der Geräteliste des Routers.
 
 ## Testen ohne Wechselrichter
@@ -209,6 +251,9 @@ Heim-WLAN als auch aus dem AP des Gateways (dort `192.168.4.1` als IP).
 
 `pio device monitor` zeigt mit Zeitstempel alles, was passiert:
 
+- `SETUP MODE: ...`: Es sind keine Zugangsdaten gespeichert, siehe
+  Ersteinrichtung. `Loaded settings from NVS (provisioned: no)` heisst,
+  die Daten sind da, aber das Heim-WLAN wurde noch nie erreicht.
 - `AP started`, `AP client joined`, `AP DHCP lease`: Der Wechselrichter hat sich
   verbunden. Fehlt die Lease-Zeile, stimmt das AP-Passwort nicht oder der
   Wechselrichter ist stromlos.
@@ -245,7 +290,8 @@ wieder abspielen oder mit dem Parser in `lib/NepProtocol` untersuchen.
 | Symptom | Ursache / Abhilfe |
 |---|---|
 | Wechselrichter verbindet sich, schickt aber nichts | `nslookup www.nepviewer.net` im AP prüfen, muss `192.168.4.1` liefern |
-| Kein `STA got IP` | SSID/Passwort des Heim-WLANs prüfen, nur 2.4 GHz wird unterstützt |
+| Kein `STA got IP` | SSID/Passwort des Heim-WLANs prüfen, nur 2.4 GHz wird unterstützt. Solange es nie geklappt hat, ist das Formular unter `192.168.4.1/config` noch offen |
+| Setup-Seite liefert 404 | Gateway ist bereits eingerichtet. BOOT beim Einschalten 3 s halten setzt zurück |
 | Gerät erscheint nicht in HA | MQTT-Integration und Discovery aktiv? Topic `homeassistant/sensor/nep_#` abonnieren |
 | Zeit in der Antwort ist 1970 | NTP blockiert, NTP-Server in `config.h` anpassen |
 | Gateway startet neu | Watchdog (30 s) hat zugeschlagen, Log vor dem Reset beachten |

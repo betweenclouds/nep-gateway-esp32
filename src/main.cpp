@@ -4,14 +4,12 @@
 // to the gateway, POSTs its 45-byte telemetry packet to /i.php and gets the
 // local time back. The gateway forwards the measurements via MQTT (with
 // Home Assistant discovery) over the home WiFi.
+//
+// First boot (or after a reset) runs in setup mode: join the AP and open
+// http://192.168.4.1/ to enter WiFi and MQTT credentials.
 #include <Arduino.h>
-#include <esp_task_wdt.h>
-
-#include "secrets.h"  // defines OTA_ENABLED, must precede the conditional include
-
-#ifdef OTA_ENABLED
 #include <ArduinoOTA.h>
-#endif
+#include <esp_task_wdt.h>
 
 #include "NepProtocol.h"
 #include "config.h"
@@ -20,6 +18,7 @@
 #include "http_gateway.h"
 #include "log.h"
 #include "mqtt_publisher.h"
+#include "settings.h"
 #include "time_sync.h"
 #include "wifi_manager.h"
 
@@ -28,6 +27,7 @@ GatewayState g_state;
 namespace {
 
 const char* kTag = "main";
+bool g_otaActive = false;
 
 // Handles the body of POST /i.php. Returns true for a valid packet.
 bool onPacket(const uint8_t* body, size_t len) {
@@ -57,6 +57,25 @@ bool onPacket(const uint8_t* body, size_t len) {
   return true;
 }
 
+// BOOT button held during power-up -> wipe settings, back to setup mode.
+void checkResetButton() {
+  pinMode(cfg::kResetButtonPin, INPUT_PULLUP);
+  if (digitalRead(cfg::kResetButtonPin) != LOW) return;
+  LOG(kTag, "BOOT button pressed, keep holding %lu ms to erase settings...",
+      static_cast<unsigned long>(cfg::kResetButtonHoldMs));
+  const uint32_t start = millis();
+  while (digitalRead(cfg::kResetButtonPin) == LOW) {
+    if (millis() - start >= cfg::kResetButtonHoldMs) {
+      settings::erase();
+      LOG(kTag, "Settings erased, restarting in setup mode");
+      delay(200);
+      ESP.restart();
+    }
+    delay(10);
+  }
+  LOG(kTag, "Button released early, settings kept");
+}
+
 void setupWatchdog() {
   esp_task_wdt_config_t wdt = {};
   wdt.timeout_ms = cfg::kWatchdogTimeoutS * 1000;
@@ -73,10 +92,14 @@ void setupWatchdog() {
   LOG(kTag, "Task watchdog armed (%lu s)", static_cast<unsigned long>(cfg::kWatchdogTimeoutS));
 }
 
-#ifdef OTA_ENABLED
 void setupOta() {
+  const Settings& st = settings::get();
+  if (st.otaPass[0] == '\0') {
+    LOG(kTag, "OTA disabled (no password set)");
+    return;
+  }
   ArduinoOTA.setHostname("nep-gateway");
-  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setPassword(st.otaPass);
   ArduinoOTA.onStart([]() {
     LOG(kTag, "OTA update started");
     esp_task_wdt_delete(nullptr);
@@ -84,9 +107,9 @@ void setupOta() {
   ArduinoOTA.onEnd([]() { LOG(kTag, "OTA update finished"); });
   ArduinoOTA.onError([](ota_error_t e) { LOG(kTag, "OTA error %u", static_cast<unsigned>(e)); });
   ArduinoOTA.begin();
+  g_otaActive = true;
   LOG(kTag, "OTA enabled (hostname nep-gateway)");
 }
-#endif
 
 }  // namespace
 
@@ -95,35 +118,45 @@ void setup() {
   delay(500);
   LOG(kTag, "NEP gateway starting on %s, Arduino core %s", ESP.getChipModel(), ESP_ARDUINO_VERSION_STR);
 
+  settings::begin();
+  checkResetButton();
   setupWatchdog();
   wifi_manager::begin();
   dns_hijack::begin(wifi_manager::apIp());
   http_gateway::begin(onPacket);
-  mqtt_publisher::begin();
-#ifdef OTA_ENABLED
-  setupOta();
-#endif
+  if (settings::configured()) {
+    mqtt_publisher::begin();
+    setupOta();
+  } else {
+    LOG(kTag, "SETUP MODE: join AP '%s' (password '%s') and open http://%s/", settings::get().apSsid,
+        settings::get().apPass, wifi_manager::apIp().toString().c_str());
+  }
   LOG(kTag, "Setup complete");
 }
 
 void loop() {
   esp_task_wdt_reset();
 
+  if (g_state.restartAtMillis != 0 && static_cast<int32_t>(millis() - g_state.restartAtMillis) >= 0) {
+    LOG(kTag, "Restarting to apply new settings");
+    delay(100);
+    ESP.restart();
+  }
+
   wifi_manager::loop();
   if (wifi_manager::takeStaGotIpFlag()) {
+    settings::markProvisioned();
     time_sync::start();
-#ifdef OTA_ENABLED
-    ArduinoOTA.end();
-    ArduinoOTA.begin();
-#endif
+    if (g_otaActive) {
+      ArduinoOTA.end();
+      ArduinoOTA.begin();
+    }
   }
   dns_hijack::loop();
   http_gateway::loop();
   mqtt_publisher::loop();
   g_state.mqttConnected = mqtt_publisher::connected();
-#ifdef OTA_ENABLED
-  ArduinoOTA.handle();
-#endif
+  if (g_otaActive) ArduinoOTA.handle();
 
   static uint32_t lastTimeLog = 0;
   static bool timeWasSynced = false;
@@ -135,11 +168,11 @@ void loop() {
   }
   if (millis() - lastTimeLog > 60000UL) {
     lastTimeLog = millis();
-    LOG(kTag, "Heartbeat: STA %s, MQTT %s, time %s, AP clients %d, packets %lu ok / %lu bad, heap %u",
-        wifi_manager::staConnected() ? "up" : "down", g_state.mqttConnected ? "up" : "down",
-        time_sync::isSynced() ? "synced" : "unsynced", WiFi.softAPgetStationNum(),
-        static_cast<unsigned long>(g_state.validPackets), static_cast<unsigned long>(g_state.invalidPackets),
-        static_cast<unsigned>(ESP.getFreeHeap()));
+    LOG(kTag, "Heartbeat: %s, STA %s, MQTT %s, time %s, AP clients %d, packets %lu ok / %lu bad, heap %u",
+        settings::configured() ? "running" : "SETUP MODE", wifi_manager::staConnected() ? "up" : "down",
+        g_state.mqttConnected ? "up" : "down", time_sync::isSynced() ? "synced" : "unsynced",
+        WiFi.softAPgetStationNum(), static_cast<unsigned long>(g_state.validPackets),
+        static_cast<unsigned long>(g_state.invalidPackets), static_cast<unsigned>(ESP.getFreeHeap()));
   }
   delay(1);
 }

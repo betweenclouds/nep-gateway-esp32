@@ -11,6 +11,10 @@ constexpr uint8_t kApIp[4] = {192, 168, 4, 1};
 constexpr uint8_t kApNetmask[4] = {255, 255, 255, 0};
 constexpr uint8_t kApLeaseStart[4] = {192, 168, 4, 2};
 constexpr uint8_t kApMaxClients = 4;
+// Factory defaults used in setup mode (before the web form was filled in).
+// The AP SSID gets the last 3 bytes of the MAC appended.
+constexpr const char* kDefaultApSsidPrefix = "nep-gateway-";
+constexpr const char* kDefaultApPass = "nepgateway";
 // XIAO ESP32-C6 only: set to true when an external antenna is attached
 // to the U.FL connector. The on-board ceramic antenna is used otherwise.
 constexpr bool kUseExternalAntenna = false;
@@ -25,8 +29,9 @@ constexpr uint16_t kDnsPort = 53;
 constexpr uint16_t kHttpPort = 80;
 constexpr uint32_t kHttpTimeoutMs = 3000;      // per request, headers + body
 constexpr size_t kHttpMaxHeaderBytes = 1024;
-constexpr size_t kHttpMaxBodyBytes = 256;
+constexpr size_t kHttpMaxBodyBytes = 1024;    // setup form needs ~500 bytes
 constexpr const char* kHttpPacketPath = "/i.php";
+constexpr const char* kHttpConfigPath = "/config";
 // When NTP has not synced yet: true = still answer 200 with the (wrong)
 // RTC time and log a warning, false = answer 503 so the inverter retries.
 constexpr bool kReplyWhenTimeUnsynced = true;
@@ -51,5 +56,9 @@ constexpr size_t kMaxKnownSerials = 4;
 
 // ---- Robustness ----
 constexpr uint32_t kWatchdogTimeoutS = 30;
+// Hold the BOOT button (GPIO9 on the XIAO ESP32-C6) during power-up for this
+// long to erase the stored settings and return to setup mode.
+constexpr int kResetButtonPin = 9;
+constexpr uint32_t kResetButtonHoldMs = 3000;
 
 }  // namespace cfg

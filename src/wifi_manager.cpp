@@ -7,7 +7,7 @@
 #include "config.h"
 #include "gateway_state.h"
 #include "log.h"
-#include "secrets.h"
+#include "settings.h"
 
 namespace wifi_manager {
 
@@ -58,7 +58,7 @@ void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
       LOG(kTag, "STA started");
       break;
     case ARDUINO_EVENT_WIFI_STA_CONNECTED:
-      LOG(kTag, "STA connected to '%s' on channel %d", WIFI_STA_SSID, static_cast<int>(WiFi.channel()));
+      LOG(kTag, "STA connected to '%s' on channel %d", settings::get().staSsid, static_cast<int>(WiFi.channel()));
       break;
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
       LOG(kTag, "STA got IP %s (RSSI %d dBm)", WiFi.localIP().toString().c_str(), WiFi.RSSI());
@@ -68,7 +68,7 @@ void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
       LOG(kTag, "STA disconnected, reason %d", static_cast<int>(info.wifi_sta_disconnected.reason));
       break;
     case ARDUINO_EVENT_WIFI_AP_START:
-      LOG(kTag, "AP started: SSID '%s', IP %s", WIFI_AP_SSID, WiFi.softAPIP().toString().c_str());
+      LOG(kTag, "AP started: SSID '%s', IP %s", settings::get().apSsid, WiFi.softAPIP().toString().c_str());
       break;
     case ARDUINO_EVENT_WIFI_AP_STACONNECTED:
       macToStr(info.wifi_ap_staconnected.mac, mac, sizeof(mac));
@@ -114,7 +114,8 @@ void begin() {
   const IPAddress lease = ipFrom(cfg::kApLeaseStart);
   // Channel 1 is only the initial value: in AP+STA mode the AP always
   // follows the channel of the station connection.
-  if (!WiFi.softAP(WIFI_AP_SSID, WIFI_AP_PASS, 1, 0, cfg::kApMaxClients)) {
+  const Settings& st = settings::get();
+  if (!WiFi.softAP(st.apSsid, st.apPass, 1, 0, cfg::kApMaxClients)) {
     LOG(kTag, "softAP() failed");
   }
   // Core 3.x+/4.x: the 5th argument is the DNS server handed out via DHCP.
@@ -126,13 +127,17 @@ void begin() {
       lease.toString().c_str(), static_cast<unsigned>(cfg::kApMaxClients));
 
   // --- Station in the home WiFi ---
+  if (!settings::configured()) {
+    LOG(kTag, "No home WiFi configured: setup mode, open http://%s/ from the AP", ap.toString().c_str());
+    return;
+  }
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_STA_SSID, WIFI_STA_PASS);
-  LOG(kTag, "Connecting STA to '%s'...", WIFI_STA_SSID);
+  WiFi.begin(st.staSsid, st.staPass);
+  LOG(kTag, "Connecting STA to '%s'...", st.staSsid);
 }
 
 void loop() {
-  if (WiFi.status() == WL_CONNECTED) return;
+  if (!settings::configured() || WiFi.status() == WL_CONNECTED) return;
   const uint32_t now = millis();
   if (now - g_lastReconnectAttempt < cfg::kStaReconnectIntervalMs) return;
   g_lastReconnectAttempt = now;

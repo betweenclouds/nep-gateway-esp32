@@ -7,7 +7,7 @@
 
 #include "config.h"
 #include "log.h"
-#include "secrets.h"
+#include "settings.h"
 #include "wifi_manager.h"
 
 namespace mqtt_publisher {
@@ -179,7 +179,7 @@ void onMessage(char* topic, uint8_t* payload, unsigned int len) {
 }
 
 void onConnected() {
-  LOG(kTag, "Connected to %s:%d as %s", MQTT_HOST, MQTT_PORT, g_clientId);
+  LOG(kTag, "Connected to %s:%u as %s", settings::get().mqttHost, static_cast<unsigned>(settings::get().mqttPort), g_clientId);
   g_client.publish(cfg::kMqttStatusTopic, "online", true);
   g_client.subscribe(cfg::kHaStatusTopic);
   forgetSerials();  // re-announce after every reconnect
@@ -194,9 +194,12 @@ void tryConnect() {
   const uint32_t now = millis();
   if (now - g_lastAttempt < cfg::kMqttReconnectIntervalMs) return;
   g_lastAttempt = now;
-  LOG(kTag, "Connecting to %s:%d...", MQTT_HOST, MQTT_PORT);
+  const Settings& st = settings::get();
+  LOG(kTag, "Connecting to %s:%u...", st.mqttHost, static_cast<unsigned>(st.mqttPort));
   // Last will: mark the gateway offline when the connection drops.
-  if (g_client.connect(g_clientId, MQTT_USER, MQTT_PASS, cfg::kMqttStatusTopic, 1, true, "offline")) {
+  const char* user = st.mqttUser[0] ? st.mqttUser : nullptr;
+  const char* pass = st.mqttUser[0] ? st.mqttPass : nullptr;
+  if (g_client.connect(g_clientId, user, pass, cfg::kMqttStatusTopic, 1, true, "offline")) {
     onConnected();
   } else {
     LOG(kTag, "Connect failed, state %d", g_client.state());
@@ -209,16 +212,23 @@ void begin() {
   uint64_t mac = ESP.getEfuseMac();
   snprintf(g_clientId, sizeof(g_clientId), "%s%06x", cfg::kMqttClientIdPrefix,
            static_cast<unsigned>(mac & 0xFFFFFF));
-  g_client.setServer(MQTT_HOST, MQTT_PORT);
+  const Settings& st = settings::get();
+  // PubSubClient keeps the host pointer; settings::get() is static storage.
+  g_client.setServer(st.mqttHost, st.mqttPort);
   g_client.setBufferSize(cfg::kMqttBufferSize);
   g_client.setKeepAlive(30);
   g_client.setSocketTimeout(2);
   g_client.setCallback(onMessage);
   g_net.setTimeout(2);
-  LOG(kTag, "Client id %s, broker %s:%d", g_clientId, MQTT_HOST, MQTT_PORT);
+  if (st.mqttHost[0] == '\0') {
+    LOG(kTag, "No MQTT broker configured, publishing disabled");
+  } else {
+    LOG(kTag, "Client id %s, broker %s:%u", g_clientId, st.mqttHost, static_cast<unsigned>(st.mqttPort));
+  }
 }
 
 void loop() {
+  if (settings::get().mqttHost[0] == '\0') return;
   if (!wifi_manager::staConnected()) {
     if (g_wasConnected) {
       LOG(kTag, "STA down, MQTT offline");

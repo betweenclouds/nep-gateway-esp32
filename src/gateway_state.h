@@ -17,6 +17,7 @@ struct GatewayState {
   bool mqttConnected = false;
   char lastClientMac[18] = "-";   // last station that joined the AP
   char lastClientIp[16] = "-";
+  uint32_t restartAtMillis = 0;   // non-zero = restart pending (after settings save)
 };
 
 extern GatewayState g_state;

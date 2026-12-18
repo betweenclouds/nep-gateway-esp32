@@ -1,10 +1,13 @@
 #include "http_gateway.h"
 
+#include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "gateway_state.h"
 #include "log.h"
+#include "settings.h"
 #include "time_sync.h"
 #include "wifi_manager.h"
 
@@ -109,7 +112,7 @@ void sendStatusPage() {
       "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"10\">"
       "<title>NEP Gateway</title><style>body{font-family:sans-serif;margin:2em}"
       "table{border-collapse:collapse}td{padding:2px 12px;border-bottom:1px solid #ddd}</style></head><body>"
-      "<h1>NEP Gateway</h1><h2>Gateway</h2><table>"
+      "<h1>NEP Gateway</h1>%s<h2>Gateway</h2><table>"
       "<tr><td>Uptime</td><td>%lu s</td></tr>"
       "<tr><td>Local time</td><td>%s (%s)</td></tr>"
       "<tr><td>STA</td><td>%s, IP %s, RSSI %d dBm</td></tr>"
@@ -118,6 +121,9 @@ void sendStatusPage() {
       "<tr><td>MQTT</td><td>%s</td></tr>"
       "<tr><td>Packets</td><td>%lu valid, %lu invalid</td></tr>"
       "<tr><td>Last packet</td><td>%s</td></tr></table>",
+      settings::setupAllowed()
+          ? "<p><b>Not yet verified:</b> the home WiFi has not been joined so far. <a href=\"/config\">Edit setup</a></p>"
+          : "",
       millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
       WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
@@ -153,6 +159,196 @@ void sendStatusPage() {
   sendResponse(200, "OK", "text/html", page, static_cast<size_t>(n));
 }
 
+// ---- Setup form (only served while not provisioned) ----
+
+// Appends HTML-escaped `src` to `out`.
+void appendEscaped(char* out, size_t outSize, const char* src) {
+  size_t o = strlen(out);
+  for (const char* p = src; *p != '\0' && o + 7 < outSize; ++p) {
+    const char* rep = nullptr;
+    switch (*p) {
+      case '&': rep = "&amp;"; break;
+      case '<': rep = "&lt;"; break;
+      case '>': rep = "&gt;"; break;
+      case '"': rep = "&quot;"; break;
+      case '\'': rep = "&#39;"; break;
+      default: break;
+    }
+    if (rep != nullptr) {
+      const size_t n = strlen(rep);
+      memcpy(out + o, rep, n);
+      o += n;
+    } else {
+      out[o++] = *p;
+    }
+  }
+  out[o] = '\0';
+}
+
+void appendText(char* out, size_t outSize, const char* text) {
+  strlcat(out, text, outSize);
+}
+
+void appendField(char* out, size_t outSize, const char* label, const char* name, const char* value, bool password,
+                 const char* hint) {
+  appendText(out, outSize, "<label>");
+  appendText(out, outSize, label);
+  appendText(out, outSize, "<input name=\"");
+  appendText(out, outSize, name);
+  appendText(out, outSize, password ? "\" type=\"password\" placeholder=\"" : "\" value=\"");
+  if (password) {
+    appendText(out, outSize, value[0] ? "(unchanged)" : "");
+  } else {
+    appendEscaped(out, outSize, value);
+  }
+  appendText(out, outSize, "\" maxlength=\"64\">");
+  if (hint != nullptr) {
+    appendText(out, outSize, "<small>");
+    appendText(out, outSize, hint);
+    appendText(out, outSize, "</small>");
+  }
+  appendText(out, outSize, "</label>");
+}
+
+void sendSetupForm(const char* message) {
+  static char page[4096];
+  const Settings& st = settings::get();
+  page[0] = '\0';
+  appendText(page, sizeof(page),
+             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
+             "content=\"width=device-width,initial-scale=1\"><title>NEP Gateway Setup</title><style>"
+             "body{font-family:sans-serif;margin:2em;max-width:30em}label{display:block;margin:.8em 0}"
+             "input{display:block;width:100%;padding:.4em;box-sizing:border-box}small{color:#666}"
+             "h2{margin-top:1.5em;font-size:1.1em}button{padding:.6em 1.5em;margin-top:1em}"
+             ".msg{background:#fee;border:1px solid #c66;padding:.6em}</style></head><body>"
+             "<h1>NEP Gateway Setup</h1>");
+  if (message != nullptr) {
+    appendText(page, sizeof(page), "<p class=\"msg\">");
+    appendEscaped(page, sizeof(page), message);
+    appendText(page, sizeof(page), "</p>");
+  }
+  appendText(page, sizeof(page), "<form method=\"post\" action=\"/config\"><h2>Home WiFi</h2>");
+  appendField(page, sizeof(page), "SSID", "sta_ssid", st.staSsid, false, "2.4 GHz network with internet access");
+  appendField(page, sizeof(page), "Password", "sta_pass", st.staPass, true, nullptr);
+  appendText(page, sizeof(page), "<h2>Access point for the inverter</h2>");
+  appendField(page, sizeof(page), "SSID", "ap_ssid", st.apSsid, false, "Enter this in the inverter's WiFi setup");
+  appendField(page, sizeof(page), "Password", "ap_pass", st.apPass, true, "At least 8 characters");
+  appendText(page, sizeof(page), "<h2>MQTT broker</h2>");
+  appendField(page, sizeof(page), "Host", "mqtt_host", st.mqttHost, false, "Home Assistant IP or hostname, empty = MQTT off");
+  char port[8];
+  snprintf(port, sizeof(port), "%u", static_cast<unsigned>(st.mqttPort));
+  appendField(page, sizeof(page), "Port", "mqtt_port", port, false, nullptr);
+  appendField(page, sizeof(page), "User", "mqtt_user", st.mqttUser, false, nullptr);
+  appendField(page, sizeof(page), "Password", "mqtt_pass", st.mqttPass, true, nullptr);
+  appendText(page, sizeof(page), "<h2>Over-the-air updates</h2>");
+  appendField(page, sizeof(page), "OTA password", "ota_pass", st.otaPass, true, "Empty = OTA disabled");
+  appendText(page, sizeof(page),
+             "<button type=\"submit\">Save and restart</button></form>"
+             "<p><small>This page disappears once the gateway has joined the home WiFi. "
+             "Hold BOOT while powering on to return to setup.</small></p></body></html>");
+  sendResponse(200, "OK", "text/html", page, strlen(page));
+}
+
+// Decodes a URL-encoded value in place.
+void urlDecode(char* s) {
+  char* w = s;
+  for (char* r = s; *r != '\0'; ++r) {
+    if (*r == '+') {
+      *w++ = ' ';
+    } else if (*r == '%' && isxdigit(static_cast<unsigned char>(r[1])) && isxdigit(static_cast<unsigned char>(r[2]))) {
+      char hex[3] = {r[1], r[2], '\0'};
+      *w++ = static_cast<char>(strtol(hex, nullptr, 16));
+      r += 2;
+    } else {
+      *w++ = *r;
+    }
+  }
+  *w = '\0';
+}
+
+// Extracts form field `name` from the x-www-form-urlencoded body. Returns
+// false if the field is absent. An empty value yields "".
+bool formField(const char* body, const char* name, char* out, size_t outSize) {
+  const size_t nameLen = strlen(name);
+  const char* p = body;
+  while (p != nullptr && *p != '\0') {
+    const char* end = strchr(p, '&');
+    const size_t pairLen = end ? static_cast<size_t>(end - p) : strlen(p);
+    if (pairLen > nameLen && strncmp(p, name, nameLen) == 0 && p[nameLen] == '=') {
+      const size_t valLen = pairLen - nameLen - 1;
+      const size_t n = valLen < outSize - 1 ? valLen : outSize - 1;
+      memcpy(out, p + nameLen + 1, n);
+      out[n] = '\0';
+      urlDecode(out);
+      return true;
+    }
+    p = end ? end + 1 : nullptr;
+  }
+  return false;
+}
+
+// Copies a field into `dst`; for password fields an empty value keeps `dst`.
+void takeField(const char* body, const char* name, char* dst, size_t dstSize, bool keepIfEmpty) {
+  char tmp[128];
+  if (!formField(body, name, tmp, sizeof(tmp))) return;
+  if (tmp[0] == '\0' && keepIfEmpty) return;
+  strlcpy(dst, tmp, dstSize);
+}
+
+void handleConfigPost() {
+  char body[cfg::kHttpMaxBodyBytes + 1];
+  memcpy(body, g_body, g_bodyLen);
+  body[g_bodyLen] = '\0';
+
+  Settings s = settings::get();
+  takeField(body, "sta_ssid", s.staSsid, sizeof(s.staSsid), false);
+  takeField(body, "sta_pass", s.staPass, sizeof(s.staPass), true);
+  takeField(body, "ap_ssid", s.apSsid, sizeof(s.apSsid), false);
+  takeField(body, "ap_pass", s.apPass, sizeof(s.apPass), true);
+  takeField(body, "mqtt_host", s.mqttHost, sizeof(s.mqttHost), false);
+  takeField(body, "mqtt_user", s.mqttUser, sizeof(s.mqttUser), false);
+  takeField(body, "mqtt_pass", s.mqttPass, sizeof(s.mqttPass), true);
+  takeField(body, "ota_pass", s.otaPass, sizeof(s.otaPass), true);
+  char port[8];
+  if (formField(body, "mqtt_port", port, sizeof(port))) {
+    const long v = strtol(port, nullptr, 10);
+    s.mqttPort = (v >= 1 && v <= 65535) ? static_cast<uint16_t>(v) : 0;
+  }
+
+  const char* error = nullptr;
+  if (s.staSsid[0] == '\0') error = "Home WiFi SSID is required.";
+  else if (s.apSsid[0] == '\0') error = "Access point SSID is required.";
+  else if (strlen(s.apPass) < 8) error = "Access point password needs at least 8 characters.";
+  else if (s.mqttPort == 0) error = "MQTT port must be between 1 and 65535.";
+  if (error != nullptr) {
+    LOG(kTag, "Setup form rejected: %s", error);
+    sendSetupForm(error);
+    return;
+  }
+
+  s.provisioned = false;  // verified again on the next successful STA connect
+  if (!settings::save(s)) {
+    sendSetupForm("Saving to flash failed.");
+    return;
+  }
+  LOG(kTag, "Setup form accepted: STA '%s', AP '%s', MQTT %s:%u", s.staSsid, s.apSsid, s.mqttHost,
+      static_cast<unsigned>(s.mqttPort));
+  static char page[1024];
+  page[0] = '\0';
+  appendText(page, sizeof(page),
+             "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>NEP Gateway Setup</title>"
+             "<style>body{font-family:sans-serif;margin:2em;max-width:30em}</style></head><body>"
+             "<h1>Saved</h1><p>The gateway restarts now and joins <b>");
+  appendEscaped(page, sizeof(page), s.staSsid);
+  appendText(page, sizeof(page), "</b>. Configure the inverter to use the access point <b>");
+  appendEscaped(page, sizeof(page), s.apSsid);
+  appendText(page, sizeof(page),
+             "</b>.</p><p>If the home WiFi password was wrong, this setup page stays available "
+             "on the access point until the first successful connection.</p></body></html>");
+  sendResponse(200, "OK", "text/html", page, strlen(page));
+  g_state.restartAtMillis = millis() + 1500;
+}
+
 void handleRequest() {
   logRequest();
 
@@ -172,8 +368,35 @@ void handleRequest() {
         sendText(503, "Service Unavailable", "time not synced");
       }
     }
+  } else if (strcmp(g_method, "POST") == 0 && strcmp(g_path, cfg::kHttpConfigPath) == 0) {
+    if (settings::setupAllowed()) {
+      handleConfigPost();
+    } else {
+      sendText(404, "Not Found", "setup is locked, hold BOOT at power-up to reset");
+    }
+  } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, cfg::kHttpConfigPath) == 0) {
+    if (settings::setupAllowed()) {
+      sendSetupForm(nullptr);
+    } else {
+      sendText(404, "Not Found", "setup is locked, hold BOOT at power-up to reset");
+    }
   } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, "/") == 0) {
-    sendStatusPage();
+    if (!settings::configured()) {
+      sendSetupForm(nullptr);
+    } else {
+      sendStatusPage();
+    }
+  } else if (strcmp(g_method, "GET") == 0 && !settings::configured()) {
+    // Setup mode: steer stray requests (captive-portal probes etc.) to the form.
+    static const char kRedirect[] = "<a href=\"/\">setup</a>";
+    char head[160];
+    const int n = snprintf(head, sizeof(head),
+                           "HTTP/1.1 302 Found\r\nLocation: http://%s/\r\nContent-Type: text/html\r\n"
+                           "Content-Length: %u\r\nConnection: close\r\n\r\n",
+                           wifi_manager::apIp().toString().c_str(), static_cast<unsigned>(sizeof(kRedirect) - 1));
+    g_client.write(reinterpret_cast<const uint8_t*>(head), static_cast<size_t>(n));
+    g_client.write(reinterpret_cast<const uint8_t*>(kRedirect), sizeof(kRedirect) - 1);
+    LOG(kTag, "-> 302 to setup page");
   } else {
     sendText(404, "Not Found", "not found");
   }

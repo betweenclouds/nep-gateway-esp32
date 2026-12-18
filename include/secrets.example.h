@@ -1,21 +1,25 @@
-// Copy this file to include/secrets.h and fill in your credentials.
-// include/secrets.h is listed in .gitignore and must never be committed.
+// OPTIONAL factory defaults. The normal way to configure the gateway is the
+// web form in setup mode (see README), which stores everything in NVS.
+//
+// If you prefer to bake credentials into the firmware, copy this file to
+// include/secrets.h and fill it in: with a non-empty WIFI_STA_SSID the
+// gateway skips setup mode. include/secrets.h is in .gitignore.
 #pragma once
 
 // Home WiFi (station mode) - used for NTP and MQTT
-#define WIFI_STA_SSID "my-home-wifi"
-#define WIFI_STA_PASS "my-home-wifi-password"
+#define WIFI_STA_SSID ""
+#define WIFI_STA_PASS ""
 
-// Access point the inverter connects to (2.4 GHz, WPA2, min. 8 characters)
-#define WIFI_AP_SSID "nep-gateway"
-#define WIFI_AP_PASS "change-me-12345"
+// Access point the inverter connects to (WPA2, min. 8 characters).
+// Empty = "nep-gateway-<mac>" / "nepgateway" (see include/config.h).
+#define WIFI_AP_SSID ""
+#define WIFI_AP_PASS ""
 
 // MQTT broker (Home Assistant Mosquitto add-on requires user + password)
-#define MQTT_HOST "homeassistant.local"
+#define MQTT_HOST ""
 #define MQTT_PORT 1883
-#define MQTT_USER "mqtt-user"
-#define MQTT_PASS "mqtt-password"
+#define MQTT_USER ""
+#define MQTT_PASS ""
 
-// Optional: over-the-air updates. Comment out OTA_ENABLED to disable.
-#define OTA_ENABLED 1
-#define OTA_PASSWORD "change-me-ota"
+// Over-the-air update password, empty = OTA disabled
+#define OTA_PASSWORD ""

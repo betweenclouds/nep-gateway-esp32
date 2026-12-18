@@ -14,7 +14,8 @@ Vorbild ist das Rust-Projekt https://github.com/Nic0w/nep-local-gw (Crates `nep-
 ## Konventionen
 
 - **Code-Kommentare, Log-Meldungen und Bezeichner auf Englisch.** Das README darf Deutsch sein.
-- Zugangsdaten nur in `include/secrets.h`. Diese Datei kommt in `.gitignore`. Lege eine `include/secrets.example.h` als Vorlage an.
+- Zugangsdaten werden im Betrieb über ein Setup-Formular (Setup-Modus beim ersten Start, Werte im NVS via `Preferences`) erfasst, siehe `src/settings.cpp`. `include/secrets.h` ist nur noch eine optionale Werksvorgabe, steht in `.gitignore`; `include/secrets.example.h` ist die Vorlage.
+- Setup-Formular ohne Passwort: erreichbar nur bis zur ersten erfolgreichen STA-Verbindung (`provisioned`-Flag), danach 404. Zurücksetzen durch Halten der BOOT-Taste (GPIO9) beim Einschalten.
 - Kleine, getrennte Module statt einer riesigen `main.cpp`.
 
 ## Projektstruktur (Vorschlag)
