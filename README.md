@@ -38,7 +38,6 @@ PlatformIO-Plattform `espressif32` liefert nur den Core 2.x, deshalb verwendet
 
 ```
 platformio.ini
-include/secrets.example.h      optionale Werksvorgaben für Zugangsdaten
 include/config.h               nicht geheime Konstanten (AP-IP, Topics, Zeitzone, ...)
 lib/NepProtocol/               reiner C++-Parser für das 45-Byte-Paket, ohne Arduino
 src/main.cpp                   setup/loop, Watchdog, OTA, Reset-Taste
@@ -112,7 +111,8 @@ läuft das Gateway im **Setup-Modus**. Im seriellen Monitor steht dann
    dem Heim-WLAN und holt die Zeit per NTP.
 
 Die Einstellungen liegen im NVS-Bereich des Flash und überleben ein normales
-Firmware-Update per `pio run -t upload`.
+Firmware-Update per `pio run -t upload`. Zugangsdaten werden nie in die
+Firmware eingebaut.
 
 **Tippfehler-Absicherung:** Das Formular bleibt unter `http://192.168.4.1/config`
 (und unter der IP im Heim-WLAN) erreichbar, bis das Gateway zum ersten Mal
@@ -123,16 +123,10 @@ Link zum Formular. Nach der ersten erfolgreichen Verbindung ist das Formular
 gesperrt und antwortet mit 404. So braucht es kein Admin-Passwort: Wer das
 Gateway umkonfigurieren will, braucht physischen Zugriff auf die BOOT-Taste.
 
-**Zurücksetzen:** Die Taste **BOOT** gedrückt halten, während das Board
-Strom bekommt (oder RESET drücken), und drei Sekunden halten. Das Log meldet
-`Settings erased`, das Gateway startet im Setup-Modus. Alternativ löscht
-`pio run -t erase` den gesamten Flash.
-
-**Werksvorgaben in der Firmware (optional):** Wer Zugangsdaten lieber fest
-einbaut, kopiert `include/secrets.example.h` nach `include/secrets.h` und
-füllt sie aus. Ist dort eine Heim-WLAN-SSID eingetragen, überspringt das
-Gateway den Setup-Modus. Gespeicherte Werte aus dem Formular haben Vorrang.
-`include/secrets.h` steht in `.gitignore`.
+**Zurücksetzen:** Im laufenden Betrieb die Taste **BOOT** drei Sekunden
+gedrückt halten (nicht beim Einschalten, dann landet der Chip im
+USB-Bootloader). Das Log meldet `Settings erased`, das Gateway startet im
+Setup-Modus. Alternativ löscht `pio run -t erase` den gesamten Flash.
 
 Weitere Einstellungen wie AP-IP, Zeitzone, NTP-Server, MQTT-Topics,
 Watchdog-Timeout und WLAN-Sendeleistung (`kWifiTxPower`, Standard 20 dBm)
@@ -145,11 +139,15 @@ gut der Wechselrichter empfangen wird.
 ### 5. Updates per OTA
 
 Ist ein OTA-Passwort gesetzt, lassen sich Updates über das Heim-WLAN
-einspielen:
+einspielen, ohne USB-Kabel:
 
 ```sh
-pio run -t upload --upload-port nep-gateway.local --upload-protocol espota --upload-flags --auth=<OTA-Passwort>
+pio run -t upload --upload-port <IP des Gateways> --upload-protocol espota --upload-flags --auth=<OTA-Passwort>
 ```
+
+Statt der IP geht auch `nep-gateway.local`, wenn mDNS im Netz funktioniert.
+Während des Updates ist der Watchdog ausgesetzt, danach startet das Gateway
+neu. Ohne OTA-Passwort ist OTA abgeschaltet.
 
 ## Wechselrichter mit dem Gateway verbinden
 
@@ -308,7 +306,7 @@ wieder abspielen oder mit dem Parser in `lib/NepProtocol` untersuchen.
 |---|---|
 | Wechselrichter verbindet sich, schickt aber nichts | `nslookup www.nepviewer.net` im AP prüfen, muss `192.168.4.1` liefern |
 | Kein `STA got IP` | SSID/Passwort des Heim-WLANs prüfen, nur 2.4 GHz wird unterstützt. Solange es nie geklappt hat, ist das Formular unter `192.168.4.1/config` noch offen |
-| Setup-Seite liefert 404 | Gateway ist bereits eingerichtet. BOOT beim Einschalten 3 s halten setzt zurück |
+| Setup-Seite liefert 404 | Gateway ist bereits eingerichtet. BOOT im Betrieb 3 s halten setzt zurück |
 | Gerät erscheint nicht in HA | MQTT-Integration und Discovery aktiv? Topic `homeassistant/sensor/nep_#` abonnieren |
 | Zeit in der Antwort ist 1970 | NTP blockiert, NTP-Server in `config.h` anpassen |
 | Gateway startet neu | Watchdog (30 s) hat zugeschlagen, Log vor dem Reset beachten |

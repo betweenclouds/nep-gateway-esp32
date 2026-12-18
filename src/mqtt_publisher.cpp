@@ -27,11 +27,11 @@ bool g_wasConnected = false;
 uint32_t g_knownSerials[cfg::kMaxKnownSerials];
 size_t g_knownCount = 0;
 
-// Last measurement buffered while offline.
+// Last valid measurement; g_pending marks it as not yet delivered (offline).
+nep::Telemetry g_lastTelemetry;
+uint8_t g_lastRaw[nep::kPacketSize];
+size_t g_lastRawLen = 0;
 bool g_pending = false;
-nep::Telemetry g_pendingTelemetry;
-uint8_t g_pendingRaw[nep::kPacketSize];
-size_t g_pendingRawLen = 0;
 
 struct SensorDef {
   const char* id;
@@ -175,7 +175,7 @@ void onMessage(char* topic, uint8_t* payload, unsigned int len) {
   if (len == 6 && memcmp(payload, "online", 6) == 0) {
     LOG(kTag, "Home Assistant came online, discovery will be re-sent");
     forgetSerials();
-    if (g_pendingTelemetry.serial != 0) publishDiscovery(g_pendingTelemetry);
+    if (g_lastTelemetry.serial != 0) publishDiscovery(g_lastTelemetry);
   }
 }
 
@@ -187,7 +187,7 @@ void onConnected() {
   if (g_pending) {
     LOG(kTag, "Flushing buffered measurement");
     g_pending = false;
-    sendTelemetry(g_pendingTelemetry, g_pendingRaw, g_pendingRawLen);
+    sendTelemetry(g_lastTelemetry, g_lastRaw, g_lastRawLen);
   }
 }
 
@@ -218,9 +218,9 @@ void begin() {
   g_client.setServer(st.mqttHost, st.mqttPort);
   g_client.setBufferSize(cfg::kMqttBufferSize);
   g_client.setKeepAlive(30);
-  g_client.setSocketTimeout(2);
+  g_client.setSocketTimeout(2);  // seconds
   g_client.setCallback(onMessage);
-  g_net.setTimeout(2);
+  g_net.setTimeout(2000);        // milliseconds (TCP connect)
   if (st.mqttHost[0] == '\0') {
     LOG(kTag, "No MQTT broker configured, publishing disabled");
   } else {
@@ -230,24 +230,15 @@ void begin() {
 
 void loop() {
   if (settings::get().mqttHost[0] == '\0') return;
-  if (!wifi_manager::staConnected()) {
-    if (g_wasConnected) {
-      LOG(kTag, "STA down, MQTT offline");
-      g_wasConnected = false;
-    }
-    return;
-  }
-  if (!g_client.connected()) {
-    if (g_wasConnected) {
-      LOG(kTag, "Connection lost, state %d", g_client.state());
-      g_wasConnected = false;
-    }
+  const bool up = g_client.connected();
+  if (g_wasConnected && !up) LOG(kTag, "Connection lost, state %d", g_client.state());
+  g_wasConnected = up;
+  if (up) {
+    g_client.loop();
+  } else if (wifi_manager::staConnected()) {
     tryConnect();
     g_wasConnected = g_client.connected();
-    return;
   }
-  g_wasConnected = true;
-  g_client.loop();
 }
 
 bool connected() { return g_client.connected(); }
@@ -271,9 +262,9 @@ const char* stateText() {
 }
 
 void publishTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
-  g_pendingTelemetry = t;
-  g_pendingRawLen = rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen;
-  memcpy(g_pendingRaw, raw, g_pendingRawLen);
+  g_lastTelemetry = t;
+  g_lastRawLen = rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen;
+  memcpy(g_lastRaw, raw, g_lastRawLen);
   if (!g_client.connected()) {
     g_pending = true;
     LOG(kTag, "Offline, measurement buffered");
@@ -284,8 +275,9 @@ void publishTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen
 
 void publishInvalid(const uint8_t* raw, size_t rawLen) {
   if (!g_client.connected()) return;
-  char hex[2 * cfg::kHttpMaxBodyBytes + 1];
-  bytesToHex(raw, rawLen > cfg::kHttpMaxBodyBytes ? cfg::kHttpMaxBodyBytes : rawLen, hex, sizeof(hex));
+  constexpr size_t kMaxBytes = 256;  // keeps the hex payload within the MQTT buffer
+  char hex[2 * kMaxBytes + 1];
+  bytesToHex(raw, rawLen > kMaxBytes ? kMaxBytes : rawLen, hex, sizeof(hex));
   publishRaw(cfg::kMqttRawInvalidTopic, hex, false);
 }
 

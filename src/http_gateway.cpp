@@ -41,15 +41,18 @@ void finish() {
   g_conn = State::Idle;
 }
 
-void sendResponse(int code, const char* reason, const char* contentType, const char* body, size_t bodyLen) {
-  char head[160];
+// `extraHeader` is an optional complete header line including "\r\n".
+void sendResponse(int code, const char* reason, const char* contentType, const char* body, size_t bodyLen,
+                  const char* extraHeader = "") {
+  char head[256];
   const int n = snprintf(head, sizeof(head),
                          "HTTP/1.1 %d %s\r\n"
                          "Content-Type: %s\r\n"
                          "Content-Length: %u\r\n"
                          "Connection: close\r\n"
+                         "%s"
                          "\r\n",
-                         code, reason, contentType, static_cast<unsigned>(bodyLen));
+                         code, reason, contentType, static_cast<unsigned>(bodyLen), extraHeader);
   g_client.write(reinterpret_cast<const uint8_t*>(head), static_cast<size_t>(n));
   if (bodyLen > 0) g_client.write(reinterpret_cast<const uint8_t*>(body), bodyLen);
   g_client.flush();
@@ -123,6 +126,9 @@ void sendStatusPage() {
   const nep::Telemetry& t = s.last;
   const unsigned long ageS = s.haveTelemetry ? (millis() - s.lastPacketMillis) / 1000UL : 0;
 
+  char apSsid[100] = "";  // user supplied, must be escaped
+  appendEscaped(apSsid, sizeof(apSsid), WiFi.softAPSSID().c_str());
+
   // Joined stations with their signal strength as seen by the gateway.
   char clients[160] = "none";
   wifi_manager::ApClient list[cfg::kApMaxClients];
@@ -155,7 +161,7 @@ void sendStatusPage() {
           : "",
       millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
-      WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
+      apSsid, WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
       clients, s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected",
       mqtt_publisher::stateText(),
       static_cast<unsigned long>(s.validPackets), static_cast<unsigned long>(s.invalidPackets), lastTime);
@@ -388,6 +394,7 @@ void handleConfigPost() {
 
 void handleRequest() {
   logRequest();
+  const bool isGet = strcmp(g_method, "GET") == 0;
 
   if (strcmp(g_method, "POST") == 0 && strcmp(g_path, cfg::kHttpPacketPath) == 0) {
     const bool valid = (g_handler != nullptr) && g_handler(g_body, g_bodyLen);
@@ -405,37 +412,27 @@ void handleRequest() {
         sendText(503, "Service Unavailable", "time not synced");
       }
     }
-  } else if (strcmp(g_method, "POST") == 0 && strcmp(g_path, cfg::kHttpConfigPath) == 0) {
-    if (settings::setupAllowed()) {
-      handleConfigPost();
-    } else {
-      sendText(404, "Not Found", "setup is locked, hold BOOT at power-up to reset");
-    }
-  } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, cfg::kHttpConfigPath) == 0) {
-    if (settings::setupAllowed()) {
+  } else if (strcmp(g_path, cfg::kHttpConfigPath) == 0 && (isGet || strcmp(g_method, "POST") == 0)) {
+    if (!settings::setupAllowed()) {
+      sendText(404, "Not Found", "setup is locked, hold BOOT for 3 s to reset");
+    } else if (isGet) {
       sendSetupForm(nullptr);
     } else {
-      sendText(404, "Not Found", "setup is locked, hold BOOT at power-up to reset");
+      handleConfigPost();
     }
-  } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, "/") == 0) {
+  } else if (isGet && strcmp(g_path, "/") == 0) {
     if (!settings::configured()) {
       sendSetupForm(nullptr);
     } else {
       sendStatusPage();
     }
-  } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, "/favicon.ico") == 0) {
+  } else if (isGet && strcmp(g_path, "/favicon.ico") == 0) {
     sendText(404, "Not Found", "");
-  } else if (strcmp(g_method, "GET") == 0 && !settings::configured()) {
+  } else if (isGet && !settings::configured()) {
     // Setup mode: steer stray requests (captive-portal probes etc.) to the form.
-    static const char kRedirect[] = "<a href=\"/\">setup</a>";
-    char head[160];
-    const int n = snprintf(head, sizeof(head),
-                           "HTTP/1.1 302 Found\r\nLocation: http://%s/\r\nContent-Type: text/html\r\n"
-                           "Content-Length: %u\r\nConnection: close\r\n\r\n",
-                           wifi_manager::apIp().toString().c_str(), static_cast<unsigned>(sizeof(kRedirect) - 1));
-    g_client.write(reinterpret_cast<const uint8_t*>(head), static_cast<size_t>(n));
-    g_client.write(reinterpret_cast<const uint8_t*>(kRedirect), sizeof(kRedirect) - 1);
-    LOGV(kTag, "-> 302 to setup page");
+    char location[64];
+    snprintf(location, sizeof(location), "Location: http://%s/\r\n", wifi_manager::apIp().toString().c_str());
+    sendResponse(302, "Found", "text/html", "", 0, location);
   } else {
     sendText(404, "Not Found", "not found");
   }

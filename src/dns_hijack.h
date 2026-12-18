@@ -6,6 +6,5 @@
 namespace dns_hijack {
 
 void begin(const IPAddress& apIp);
-void loop();
 
 }  // namespace dns_hijack

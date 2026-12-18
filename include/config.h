@@ -1,4 +1,4 @@
-// Non-secret configuration constants. Credentials live in secrets.h.
+// Non-secret configuration constants. Credentials are entered via the setup form and stored in NVS.
 #pragma once
 
 #include <stddef.h>

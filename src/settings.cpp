@@ -7,38 +7,6 @@
 #include "config.h"
 #include "log.h"
 
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
-// Optional factory defaults from secrets.h; empty when the file is absent.
-#ifndef WIFI_STA_SSID
-#define WIFI_STA_SSID ""
-#endif
-#ifndef WIFI_STA_PASS
-#define WIFI_STA_PASS ""
-#endif
-#ifndef WIFI_AP_SSID
-#define WIFI_AP_SSID ""
-#endif
-#ifndef WIFI_AP_PASS
-#define WIFI_AP_PASS ""
-#endif
-#ifndef MQTT_HOST
-#define MQTT_HOST ""
-#endif
-#ifndef MQTT_PORT
-#define MQTT_PORT 1883
-#endif
-#ifndef MQTT_USER
-#define MQTT_USER ""
-#endif
-#ifndef MQTT_PASS
-#define MQTT_PASS ""
-#endif
-#ifndef OTA_PASSWORD
-#define OTA_PASSWORD ""
-#endif
-
 namespace settings {
 
 namespace {
@@ -50,23 +18,13 @@ const char* kNamespace = "nepgw";
 constexpr uint16_t kSchemaVersion = 2;
 Settings g_settings;
 
+// Factory defaults: no home WiFi (= setup mode), AP named after the MAC.
 void applyDefaults(Settings& s) {
   s = Settings{};
-  strlcpy(s.staSsid, WIFI_STA_SSID, sizeof(s.staSsid));
-  strlcpy(s.staPass, WIFI_STA_PASS, sizeof(s.staPass));
-  strlcpy(s.apSsid, WIFI_AP_SSID, sizeof(s.apSsid));
-  strlcpy(s.apPass, WIFI_AP_PASS, sizeof(s.apPass));
-  strlcpy(s.mqttHost, MQTT_HOST, sizeof(s.mqttHost));
-  s.mqttPort = MQTT_PORT;
-  strlcpy(s.mqttUser, MQTT_USER, sizeof(s.mqttUser));
-  strlcpy(s.mqttPass, MQTT_PASS, sizeof(s.mqttPass));
-  strlcpy(s.otaPass, OTA_PASSWORD, sizeof(s.otaPass));
-  if (s.apSsid[0] == '\0') {
-    uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(s.apSsid, sizeof(s.apSsid), "%s%02x%02x%02x", cfg::kDefaultApSsidPrefix, mac[3], mac[4], mac[5]);
-  }
-  if (strlen(s.apPass) < 8) strlcpy(s.apPass, cfg::kDefaultApPass, sizeof(s.apPass));
+  uint8_t mac[6] = {0};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(s.apSsid, sizeof(s.apSsid), "%s%02x%02x%02x", cfg::kDefaultApSsidPrefix, mac[3], mac[4], mac[5]);
+  strlcpy(s.apPass, cfg::kDefaultApPass, sizeof(s.apPass));
 }
 
 }  // namespace

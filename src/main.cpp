@@ -57,23 +57,31 @@ bool onPacket(const uint8_t* body, size_t len) {
   return true;
 }
 
-// BOOT button held during power-up -> wipe settings, back to setup mode.
-void checkResetButton() {
-  pinMode(cfg::kResetButtonPin, INPUT_PULLUP);
-  if (digitalRead(cfg::kResetButtonPin) != LOW) return;
-  LOG(kTag, "BOOT button pressed, keep holding %lu ms to erase settings...",
-      static_cast<unsigned long>(cfg::kResetButtonHoldMs));
-  const uint32_t start = millis();
-  while (digitalRead(cfg::kResetButtonPin) == LOW) {
-    if (millis() - start >= cfg::kResetButtonHoldMs) {
-      settings::erase();
-      LOG(kTag, "Settings erased, restarting in setup mode");
-      delay(200);
-      ESP.restart();
-    }
-    delay(10);
+// BOOT button held for kResetButtonHoldMs while the firmware runs -> wipe
+// settings and restart in setup mode. (Holding it during power-up would put
+// the chip into the ROM bootloader instead, GPIO9 is a strapping pin.)
+void pollResetButton() {
+  static bool held = false;
+  static uint32_t heldSince = 0;
+  const bool pressed = digitalRead(cfg::kResetButtonPin) == LOW;
+  if (!pressed) {
+    if (held) LOG(kTag, "BOOT released early, settings kept");
+    held = false;
+    return;
   }
-  LOG(kTag, "Button released early, settings kept");
+  if (!held) {
+    held = true;
+    heldSince = millis();
+    LOG(kTag, "BOOT pressed, keep holding %lu ms to erase settings...",
+        static_cast<unsigned long>(cfg::kResetButtonHoldMs));
+    return;
+  }
+  if (millis() - heldSince >= cfg::kResetButtonHoldMs) {
+    settings::erase();
+    LOG(kTag, "Settings erased, restarting in setup mode");
+    delay(200);
+    ESP.restart();
+  }
 }
 
 void setupWatchdog() {
@@ -119,7 +127,7 @@ void setup() {
   LOG(kTag, "NEP gateway starting on %s, Arduino core %s", ESP.getChipModel(), ESP_ARDUINO_VERSION_STR);
 
   settings::begin();
-  checkResetButton();
+  pinMode(cfg::kResetButtonPin, INPUT_PULLUP);
   setupWatchdog();
   wifi_manager::begin();
   dns_hijack::begin(wifi_manager::apIp());
@@ -128,14 +136,16 @@ void setup() {
     mqtt_publisher::begin();
     setupOta();
   } else {
-    LOG(kTag, "SETUP MODE: join AP '%s' (password '%s') and open http://%s/", settings::get().apSsid,
-        settings::get().apPass, wifi_manager::apIp().toString().c_str());
+    LOG(kTag, "SETUP MODE: join AP '%s' and open http://%s/", settings::get().apSsid,
+        wifi_manager::apIp().toString().c_str());
+    LOGV(kTag, "AP password: %s", settings::get().apPass);
   }
   LOG(kTag, "Setup complete");
 }
 
 void loop() {
   esp_task_wdt_reset();
+  pollResetButton();
 
   if (g_state.restartAtMillis != 0 && static_cast<int32_t>(millis() - g_state.restartAtMillis) >= 0) {
     LOG(kTag, "Restarting to apply new settings");
@@ -153,7 +163,6 @@ void loop() {
       ArduinoOTA.begin();
     }
   }
-  dns_hijack::loop();
   http_gateway::loop();
   mqtt_publisher::loop();
   g_state.mqttConnected = mqtt_publisher::connected();

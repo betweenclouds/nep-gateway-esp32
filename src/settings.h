@@ -21,8 +21,7 @@ struct Settings {
 
 namespace settings {
 
-// Loads the stored values, falling back to factory defaults (config.h and,
-// if present, secrets.h).
+// Loads the stored values, falling back to factory defaults from config.h.
 void begin();
 const Settings& get();
 // True when a home WiFi SSID is set, i.e. the gateway can run normally.

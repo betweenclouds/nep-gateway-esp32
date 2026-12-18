@@ -1,7 +1,6 @@
 #include "wifi_manager.h"
 
 #include <WiFi.h>
-#include <dhcpserver/dhcpserver.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
 
@@ -24,32 +23,18 @@ void macToStr(const uint8_t* mac, char* out, size_t n) {
   snprintf(out, n, "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
-// Belt and braces: make sure the SoftAP DHCP server advertises the AP IP
-// as DNS server, so the inverter resolves www.nepviewer.net through us.
-void ensureApDhcpAdvertisesDns(const IPAddress& dns) {
+// softAPConfig(..., dns) makes the core set the DHCP "offer DNS" option;
+// read the value back so a regression shows up in the log.
+void logApDns(const IPAddress& expected) {
   esp_netif_t* ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-  if (ap == nullptr) {
-    LOG(kTag, "AP netif not found, cannot set DHCP DNS option");
+  esp_netif_dns_info_t info = {};
+  if (ap == nullptr || esp_netif_get_dns_info(ap, ESP_NETIF_DNS_MAIN, &info) != ESP_OK) {
+    LOG(kTag, "WARNING: cannot read AP DNS setting");
     return;
   }
-  esp_netif_dhcps_stop(ap);
-
-  esp_netif_dns_info_t info = {};
-  info.ip.type = ESP_IPADDR_TYPE_V4;
-  info.ip.u_addr.ip4.addr = static_cast<uint32_t>(dns);
-  esp_err_t err = esp_netif_set_dns_info(ap, ESP_NETIF_DNS_MAIN, &info);
-  if (err != ESP_OK) LOG(kTag, "esp_netif_set_dns_info failed: %d", static_cast<int>(err));
-
-  dhcps_offer_t offer = OFFER_DNS;
-  err = esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
-  if (err != ESP_OK) LOG(kTag, "esp_netif_dhcps_option(DNS) failed: %d", static_cast<int>(err));
-
-  esp_netif_dhcps_start(ap);
-
-  esp_netif_dns_info_t check = {};
-  if (esp_netif_get_dns_info(ap, ESP_NETIF_DNS_MAIN, &check) == ESP_OK) {
-    LOG(kTag, "AP DHCP advertises DNS server %s", IPAddress(check.ip.u_addr.ip4.addr).toString().c_str());
-  }
+  const IPAddress actual(info.ip.u_addr.ip4.addr);
+  LOG(kTag, "AP DHCP advertises DNS server %s%s", actual.toString().c_str(),
+      actual == expected ? "" : " (WARNING: expected the AP IP)");
 }
 
 void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
@@ -123,7 +108,7 @@ void begin() {
   if (!WiFi.softAPConfig(ap, ap, mask, lease, ap)) {
     LOG(kTag, "softAPConfig() failed");
   }
-  ensureApDhcpAdvertisesDns(ap);
+  logApDns(ap);
   LOG(kTag, "AP IP %s, DHCP leases from %s, max %u clients", WiFi.softAPIP().toString().c_str(),
       lease.toString().c_str(), static_cast<unsigned>(cfg::kApMaxClients));
 

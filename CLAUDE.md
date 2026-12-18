@@ -14,15 +14,14 @@ Vorbild ist das Rust-Projekt https://github.com/Nic0w/nep-local-gw (Crates `nep-
 ## Konventionen
 
 - **Code-Kommentare, Log-Meldungen und Bezeichner auf Englisch.** Das README darf Deutsch sein.
-- Zugangsdaten werden im Betrieb über ein Setup-Formular (Setup-Modus beim ersten Start, Werte im NVS via `Preferences`) erfasst, siehe `src/settings.cpp`. `include/secrets.h` ist nur noch eine optionale Werksvorgabe, steht in `.gitignore`; `include/secrets.example.h` ist die Vorlage.
-- Setup-Formular ohne Passwort: erreichbar nur bis zur ersten erfolgreichen STA-Verbindung (`provisioned`-Flag), danach 404. Zurücksetzen durch Halten der BOOT-Taste (GPIO9) beim Einschalten.
+- Zugangsdaten werden ausschliesslich im Betrieb über das Setup-Formular erfasst (Setup-Modus beim ersten Start, Werte im NVS via `Preferences`), siehe `src/settings.cpp`. Keine `secrets.h` mehr.
+- Setup-Formular ohne Passwort: erreichbar, bis STA und MQTT je einmal erfolgreich waren (`provisioned`-Flag), danach 404. Zurücksetzen durch 3 s Halten der BOOT-Taste (GPIO9) im Betrieb, nicht beim Einschalten (Strapping-Pin).
 - Kleine, getrennte Module statt einer riesigen `main.cpp`.
 
 ## Projektstruktur (Vorschlag)
 
 ```
 platformio.ini
-include/secrets.example.h
 include/config.h              // non-secret constants (AP IP, topics, TZ, ...)
 lib/NepProtocol/              // pure C++ parser, no Arduino dependency
   NepProtocol.h / NepProtocol.cpp
@@ -110,10 +109,10 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 ### WLAN (AP + STA)
 
 - `WiFi.mode(WIFI_AP_STA)`, `WiFi.setSleep(false)`
-- AP: SSID und Passwort aus `secrets.h`, feste IP `192.168.4.1/24`, maximal 4 Clients
+- AP: SSID und Passwort aus den gespeicherten Settings, feste IP `192.168.4.1/24`, maximal 4 Clients
 - Den eingebauten DHCP-Server des SoftAP nutzen (Leases ab `192.168.4.2`). **Explizit sicherstellen, dass der DHCP als DNS-Server `192.168.4.1` ausgibt**: im Arduino-Core 3.x über den `dns`-Parameter von `WiFi.softAPConfig(...)`, sonst über `esp_netif_dhcps_option(..., ESP_NETIF_DOMAIN_NAME_SERVER, ...)` und `esp_netif_set_dns_info`. Prüfe das am Ende mit einem Laptop im AP: `nslookup www.nepviewer.net` muss `192.168.4.1` liefern.
 - Die Lease des Wechselrichters (MAC, IP) ins Log schreiben (Event `ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED`).
-- STA: Heim-WLAN aus `secrets.h`, mit automatischem Reconnect. Der AP muss weiterlaufen, auch wenn die STA-Verbindung fehlt.
+- STA: Heim-WLAN aus den gespeicherten Settings, mit automatischem Reconnect. Der AP muss weiterlaufen, auch wenn die STA-Verbindung fehlt.
 - Hinweis ins README: Der AP-Kanal folgt zwangsläufig dem Kanal des Heim-WLANs.
 
 ### DNS
@@ -140,7 +139,7 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 ### MQTT
 
 - PubSubClient mit `setBufferSize(1024)`, sonst passen die Discovery-Nachrichten nicht
-- Broker, Port, Benutzer und Passwort aus `secrets.h`. Der Mosquitto-Add-on von HA verlangt Benutzer und Passwort.
+- Broker, Port, Benutzer und Passwort aus den gespeicherten Settings. Der Mosquitto-Add-on von HA verlangt Benutzer und Passwort.
 - Client-ID `nep-gw-<chip-id>`
 - **Availability**: LWT auf `nep/gateway/status` mit `offline` (retained), nach dem Connect `online` (retained)
 - **Telemetrie**: JSON auf `nep/telemetry/<serial>` (nicht retained) mit diesen Schlüsseln, auf 2 Nachkommastellen gerundet:
@@ -175,7 +174,7 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 
 - Nichts im `loop()` darf lange blockieren. DNS, HTTP, MQTT und WLAN-Reconnect laufen nicht-blockierend.
 - Hardware-Watchdog aktivieren (Task-Watchdog, IDF-5/6-API `esp_task_wdt_reconfigure`)
-- Optional: ArduinoOTA mit Passwort aus `secrets.h`
+- Optional: ArduinoOTA mit Passwort aus den gespeicherten Settings (leer = aus)
 
 ## Fertig ist das Projekt, wenn
 
@@ -183,7 +182,7 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 2. `pio run -e xiao_esp32c6` ohne Warnungen baut
 3. Ein Testskript `tools/send_test_packet.py` existiert, das einen Testvektor per HTTP an `http://<esp-ip>/i.php` schickt und die Zeit-Antwort ausgibt. Damit lässt sich das Gerät ohne Wechselrichter testen.
 4. Das README (Deutsch) erklärt:
-   - Einrichtung (`secrets.h`, Flashen)
+   - Einrichtung (Flashen, Setup-Formular)
    - wie man den Wechselrichter mit dem AP des ESP32 verbindet (über den Konfigurationsmodus bzw. die App des Wechselrichters)
    - die Mosquitto-Einrichtung in Home Assistant
    - Fehlersuche über den seriellen Monitor und `nep/raw/#`
