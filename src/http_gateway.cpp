@@ -114,6 +114,19 @@ void logRequest() {
 void appendEscaped(char* out, size_t outSize, const char* src);
 void appendText(char* out, size_t outSize, const char* text);
 
+// Formats a duration as "3d 04:05:06"; days are omitted when zero.
+void formatDuration(unsigned long seconds, char* out, size_t outSize) {
+  const unsigned long days = seconds / 86400UL;
+  const unsigned h = (seconds / 3600UL) % 24U;
+  const unsigned m = (seconds / 60UL) % 60U;
+  const unsigned sec = seconds % 60U;
+  if (days > 0) {
+    snprintf(out, outSize, "%lud %02u:%02u:%02u", days, h, m, sec);
+  } else {
+    snprintf(out, outSize, "%02u:%02u:%02u", h, m, sec);
+  }
+}
+
 void sendStatusPage() {
   static char page[12288];
   char lastTime[24] = "never";
@@ -124,7 +137,10 @@ void sendStatusPage() {
   time_sync::formatHuman(time(nullptr), now, sizeof(now));
   const GatewayState& s = g_state;
   const nep::Telemetry& t = s.last;
-  const unsigned long ageS = s.haveTelemetry ? (millis() - s.lastPacketMillis) / 1000UL : 0;
+  char uptime[32];
+  formatDuration(millis() / 1000UL, uptime, sizeof(uptime));
+  char age[32] = "";
+  if (s.haveTelemetry) formatDuration((millis() - s.lastPacketMillis) / 1000UL, age, sizeof(age));
 
   char apSsid[100] = "";  // user supplied, must be escaped
   appendEscaped(apSsid, sizeof(apSsid), WiFi.softAPSSID().c_str());
@@ -148,7 +164,7 @@ void sendStatusPage() {
       "table{border-collapse:collapse}td{padding:2px 12px;border-bottom:1px solid #ddd}</style></head><body>"
       "<h1>NEP Gateway</h1>%s<h2>Gateway</h2><table>"
       "<tr><td>Firmware</td><td>%s (built %s)</td></tr>"
-      "<tr><td>Uptime</td><td>%lu s</td></tr>"
+      "<tr><td>Uptime</td><td>%s</td></tr>"
       "<tr><td>Local time</td><td>%s (%s)</td></tr>"
       "<tr><td>STA</td><td>%s, IP %s, RSSI %d dBm</td></tr>"
       "<tr><td>AP</td><td>%s, IP %s, %d client(s)</td></tr>"
@@ -160,7 +176,7 @@ void sendStatusPage() {
       settings::setupAllowed()
           ? "<p><b>Not yet verified:</b> home WiFi or MQTT login has not succeeded so far. <a href=\"/config\">Edit setup</a></p>"
           : "",
-      FIRMWARE_VERSION, FIRMWARE_BUILD, millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
+      FIRMWARE_VERSION, FIRMWARE_BUILD, uptime, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
       apSsid, WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
       clients, s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected",
@@ -169,7 +185,7 @@ void sendStatusPage() {
 
   if (s.haveTelemetry && n > 0 && static_cast<size_t>(n) < sizeof(page)) {
     n += snprintf(page + n, sizeof(page) - n,
-        "<h2>Inverter %s (%lu s ago)</h2><table>"
+        "<h2>Inverter %s (last packet %s ago)</h2><table>"
         "<tr><td>AC power</td><td>%.2f W</td></tr>"
         "<tr><td>AC voltage</td><td>%.2f V</td></tr>"
         "<tr><td>AC frequency</td><td>%.2f Hz</td></tr>"
@@ -184,7 +200,7 @@ void sendStatusPage() {
         "<tr><td>Operating mode</td><td>%s</td></tr>"
         "<tr><td>Version</td><td>%s (raw 0x%04x, flags 0x%04x)</td></tr>"
         "<tr><td>Raw</td><td><code>%s</code></td></tr></table>",
-        t.serial_hex, ageS, t.ac_power_w, t.ac_voltage_v, t.ac_freq_hz, t.dc_voltage_v, t.dc_current_a,
+        t.serial_hex, age, t.ac_power_w, t.ac_voltage_v, t.ac_freq_hz, t.dc_voltage_v, t.dc_current_a,
         t.dc_power_w, t.efficiency_percent, t.temperature_c, t.daily_energy_wh, t.reactive_power_var,
         t.status, t.error_state, t.operating_mode, t.version, t.version_raw, t.flags, s.lastRawHex);
   }
