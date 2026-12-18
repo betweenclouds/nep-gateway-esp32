@@ -296,7 +296,7 @@ Messwert nach dem Reconnect nach.
 Beispiel-Telemetrie:
 
 ```json
-{"ac_power_w":125.43,"bus_voltage_v":349.14,"ac_freq_hz":49.66,"dc_voltage_v":31.87,
+{"online":true,"ac_power_w":125.43,"bus_voltage_v":349.14,"ac_freq_hz":49.66,"dc_voltage_v":31.87,
  "dc_current_a":4.1,"dc_current_1_a":2.2,"dc_current_2_a":1.9,"dc_power_w":130.65,
  "efficiency_percent":96,"temperature_c":29.28,"daily_energy_wh":31.39,
  "reactive_power_var":-40.94,"status":"OK","error_state":"OK","operating_mode":"Generating",
@@ -330,7 +330,8 @@ Setup-Formular. Die IP steht im seriellen Monitor
 In `homeassistant/dashboard.yaml` liegt ein fertiges Dashboard mit
 Standardkarten (ohne HACS): Leistungs-Gauge, Tages-, Monats-, Jahres- und
 Gesamtertrag, Betriebsart, Strom je Eingang, Verlaufsgrafiken, Ertrag pro Tag
-und pro Monat als Balken und eine Warnung bei Störung.
+und pro Monat als Balken, ein Hinweis, wenn der Wechselrichter offline ist, und
+eine Warnung bei Störung.
 
 Einrichten: *Einstellungen → Dashboards → Dashboard hinzufügen → Neues
 Dashboard von Grund auf*, dann öffnen, *Bearbeiten → ⋮ → Raw-Konfigurationseditor*,
@@ -339,6 +340,9 @@ durch die eigene Seriennummer ersetzen (steht auf der Statusseite des
 Gateways). Die Entitäts-IDs folgen dem Schema
 `sensor.nep_bdm_<serial>_<sensorname>`; die tatsächlichen IDs stehen unter
 *Einstellungen → Geräte → NEP BDM (<serial>)*.
+
+Die Karte *Wechselrichter offline* erscheint, sobald der Binärsensor
+`Inverter Online` aus ist (siehe [Nachts und bei Ausfall](#nachts-und-bei-ausfall)).
 
 Für das Energie-Dashboard von HA eignet sich `Daily Energy` als
 Solarproduktion (*Einstellungen → Dashboards → Energie → Solarmodule*). Das
@@ -364,6 +368,27 @@ sehen will, stellt die Anzeigeeinheit in den Einstellungen der jeweiligen
 Entität um. Wer die Helfer nicht anlegt, löscht die drei Kacheln aus dem
 Dashboard. Die Balkengrafik *Ertrag pro Monat* braucht keinen Helfer, sie
 kommt aus den Langzeitstatistiken des Tageszählers.
+
+## Nachts und bei Ausfall
+
+Der Wechselrichter wird von den Modulen versorgt. Nachts ist er stromlos,
+verlässt das WLAN und schickt keine Pakete. Damit HA dann nicht bis zum Morgen
+die letzte Leistung anzeigt, meldet das Gateway nach 12 Minuten ohne Paket
+(zwei verpasste Sendungen) einmalig einen Offline-Zustand:
+
+| Wert | nachts / bei Ausfall |
+|---|---|
+| `Inverter Online` (Binärsensor) | aus |
+| Leistung, DC-Ströme, DC-Spannung, DC-Leistung, Wirkungsgrad, Blindleistung | 0 |
+| Busspannung, Netzfrequenz, Temperatur | unbekannt |
+| `Daily Energy` | bleibt auf dem letzten Wert (kein Reset der Statistik) |
+| `Operating Mode` | `Offline` |
+
+Mit dem ersten Paket am Morgen ist alles wieder live. Der Tageszähler des
+Wechselrichters beginnt dann von vorn, was HA als neuen Tag erkennt. Die
+Wartezeit steht in `include/config.h` (`kInverterSilentAfterMs`). Im Log
+erscheint `No packet from inverter ... publishing offline telemetry` bzw.
+`Inverter ... is back`.
 
 ## Testen ohne Wechselrichter
 

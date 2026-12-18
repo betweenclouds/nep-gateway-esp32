@@ -56,6 +56,13 @@ constexpr bool kReplyWhenTimeUnsynced = true;
 // (gateway-id bytes): BDM-400 sends ff*8, BDM-600/800 send 00000f0f0f0f0000.
 // Force SingleInput or DualInput if a model sends an unknown pattern.
 constexpr nep::Model kInverterModel = nep::Model::Auto;
+// The inverter posts about every 5 min while the sun is up and is completely
+// off at night (it is powered from the PV side). After this silence the
+// gateway publishes an "offline" telemetry: power and currents 0, voltages,
+// frequency and temperature unknown, daily energy kept, operating_mode
+// "Offline", and the "Inverter Online" binary sensor turns off. Two missed
+// packets plus margin.
+constexpr uint32_t kInverterSilentAfterMs = 12UL * 60UL * 1000UL;
 
 // ---- Time ----
 constexpr const char* kTimezone = "CET-1CEST,M3.5.0,M10.5.0/3";  // Europe/Zurich

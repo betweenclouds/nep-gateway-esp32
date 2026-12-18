@@ -38,10 +38,16 @@ bool g_pending = false;
 // it once a few seconds later.
 unsigned long g_resendAtMillis = 0;
 constexpr unsigned long kResendAfterDiscoveryMs = 5000;
-constexpr unsigned long kResendMaxAgeMs = 6UL * 60UL * 1000UL;  // one packet interval (5 min) plus margin
+// True once the inverter has been silent for cfg::kInverterSilentAfterMs and
+// the offline telemetry has been published; cleared by the next packet.
+bool g_inverterOffline = false;
+
+bool inverterSilent() {
+  return g_state.haveTelemetry && millis() - g_state.lastPacketMillis > cfg::kInverterSilentAfterMs;
+}
 
 void scheduleResend() {
-  if (!g_state.haveTelemetry || millis() - g_state.lastPacketMillis > kResendMaxAgeMs) return;
+  if (!g_state.haveTelemetry) return;
   g_resendAtMillis = millis() + kResendAfterDiscoveryMs;
 }
 
@@ -151,30 +157,79 @@ void publishDiscovery(const nep::Telemetry& t) {
     }
     if (publishRaw(topic, payload, true)) ++ok;
   }
-  LOG(kTag, "Published HA discovery for serial %s (%u/%u sensors)", t.serial_hex, static_cast<unsigned>(ok),
+
+  // Connectivity binary sensor: on while packets arrive, off after
+  // cfg::kInverterSilentAfterMs of silence (night).
+  ++wanted;
+  {
+    JsonDocument doc;
+    doc["name"] = "Inverter Online";
+    doc["state_topic"] = stateTopic;
+    doc["value_template"] = "{{ 'ON' if value_json.online else 'OFF' }}";
+    char uid[48];
+    snprintf(uid, sizeof(uid), "nep_%s_online", t.serial_hex);
+    doc["unique_id"] = uid;
+    doc["availability_topic"] = cfg::kMqttStatusTopic;
+    doc["device_class"] = "connectivity";
+    doc["entity_category"] = "diagnostic";
+    JsonObject dev = doc["device"].to<JsonObject>();
+    JsonArray ids = dev["identifiers"].to<JsonArray>();
+    ids.add(deviceId);
+    char topic[96];
+    snprintf(topic, sizeof(topic), "%s/binary_sensor/nep_%s/online/config", cfg::kHaDiscoveryPrefix, t.serial_hex);
+    char payload[384];
+    serializeJson(doc, payload, sizeof(payload));
+    if (publishRaw(topic, payload, true)) ++ok;
+  }
+  LOG(kTag, "Published HA discovery for serial %s (%u/%u entities)", t.serial_hex, static_cast<unsigned>(ok),
       static_cast<unsigned>(wanted));
   rememberSerial(t.serial);
 }
 
-void publishJson(const nep::Telemetry& t) {
+// offline = the inverter has been silent: live values become 0, values that
+// have no meaningful "zero" (voltages, frequency, temperature) become null,
+// which HA shows as unknown. The daily energy keeps its last value so the
+// day's total stays visible and total_increasing statistics are not reset.
+void publishJson(const nep::Telemetry& t, bool offline) {
   JsonDocument doc;
-  doc["ac_power_w"] = round2(t.ac_power_w);
-  doc["bus_voltage_v"] = round2(t.bus_voltage_v);
-  doc["ac_freq_hz"] = round2(t.ac_freq_hz);
-  doc["dc_voltage_v"] = round2(t.dc_voltage_v);
-  doc["dc_current_a"] = round2(t.dc_current_a);
-  if (t.model == nep::Model::DualInput) {
-    doc["dc_current_1_a"] = round2(t.dc_current_ch1_a);
-    doc["dc_current_2_a"] = round2(t.dc_current_ch2_a);
+  doc["online"] = !offline;
+  if (offline) {
+    doc["ac_power_w"] = 0;
+    doc["bus_voltage_v"] = nullptr;
+    doc["ac_freq_hz"] = nullptr;
+    doc["dc_voltage_v"] = 0;
+    doc["dc_current_a"] = 0;
+    if (t.model == nep::Model::DualInput) {
+      doc["dc_current_1_a"] = 0;
+      doc["dc_current_2_a"] = 0;
+    }
+    doc["dc_power_w"] = 0;
+    doc["efficiency_percent"] = 0;
+    doc["temperature_c"] = nullptr;
+    doc["daily_energy_wh"] = round2(t.daily_energy_wh);
+    doc["reactive_power_var"] = 0;
+    doc["status"] = t.status;
+    doc["error_state"] = t.error_state;
+    doc["operating_mode"] = "Offline";
+  } else {
+    doc["ac_power_w"] = round2(t.ac_power_w);
+    doc["bus_voltage_v"] = round2(t.bus_voltage_v);
+    doc["ac_freq_hz"] = round2(t.ac_freq_hz);
+    doc["dc_voltage_v"] = round2(t.dc_voltage_v);
+    doc["dc_current_a"] = round2(t.dc_current_a);
+    if (t.model == nep::Model::DualInput) {
+      doc["dc_current_1_a"] = round2(t.dc_current_ch1_a);
+      doc["dc_current_2_a"] = round2(t.dc_current_ch2_a);
+    }
+    doc["dc_power_w"] = round2(t.dc_power_w);
+    doc["efficiency_percent"] = round2(t.efficiency_percent);
+    doc["temperature_c"] = round2(t.temperature_c);
+    doc["daily_energy_wh"] = round2(t.daily_energy_wh);
+    doc["reactive_power_var"] = round2(t.reactive_power_var);
+    doc["status"] = t.status;
+    doc["error_state"] = t.error_state;
+    doc["operating_mode"] = t.operating_mode;
   }
-  doc["dc_power_w"] = round2(t.dc_power_w);
-  doc["efficiency_percent"] = round2(t.efficiency_percent);
-  doc["temperature_c"] = round2(t.temperature_c);
-  doc["daily_energy_wh"] = round2(t.daily_energy_wh);
-  doc["reactive_power_var"] = round2(t.reactive_power_var);
-  doc["status"] = t.status;
-  doc["error_state"] = t.error_state;
-  doc["operating_mode"] = t.operating_mode;
   doc["version"] = t.version;
   doc["model"] = t.model_name;
   doc["gateway_id"] = t.gateway_id_hex;
@@ -193,7 +248,7 @@ void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
     publishDiscovery(t);
     scheduleResend();
   }
-  publishJson(t);
+  publishJson(t, false);
 
   char topic[48];
   char hex[2 * nep::kPacketSize + 1];
@@ -221,9 +276,13 @@ void onConnected() {
   g_client.subscribe(cfg::kHaStatusTopic);
   forgetSerials();  // re-announce after every reconnect
   if (g_pending) {
-    LOG(kTag, "Flushing buffered measurement");
     g_pending = false;
-    sendTelemetry(g_lastTelemetry, g_lastRaw, g_lastRawLen);
+    if (inverterSilent()) {
+      LOG(kTag, "Buffered measurement is too old, not flushed");  // loop() publishes the offline telemetry
+    } else {
+      LOG(kTag, "Flushing buffered measurement");
+      sendTelemetry(g_lastTelemetry, g_lastRaw, g_lastRawLen);
+    }
   }
 }
 
@@ -273,8 +332,16 @@ void loop() {
     g_client.loop();
     if (g_resendAtMillis != 0 && static_cast<long>(millis() - g_resendAtMillis) >= 0) {
       g_resendAtMillis = 0;
-      LOG(kTag, "Resending telemetry after discovery");
-      publishJson(g_lastTelemetry);
+      // Values older than the silence timeout are not repeated as live data.
+      if (inverterSilent()) g_inverterOffline = true;
+      LOG(kTag, "Resending %s telemetry after discovery", g_inverterOffline ? "offline" : "last");
+      publishJson(g_lastTelemetry, g_inverterOffline);
+    }
+    if (!g_inverterOffline && inverterSilent()) {
+      g_inverterOffline = true;
+      LOG(kTag, "No packet from inverter %s for %lu min, publishing offline telemetry", g_lastTelemetry.serial_hex,
+          static_cast<unsigned long>((millis() - g_state.lastPacketMillis) / 60000UL));
+      publishJson(g_lastTelemetry, true);
     }
   } else if (wifi_manager::staConnected()) {
     tryConnect();
@@ -303,6 +370,8 @@ const char* stateText() {
 }
 
 void publishTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
+  if (g_inverterOffline) LOG(kTag, "Inverter %s is back", t.serial_hex);
+  g_inverterOffline = false;
   g_lastTelemetry = t;
   g_lastRawLen = rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen;
   memcpy(g_lastRaw, raw, g_lastRawLen);

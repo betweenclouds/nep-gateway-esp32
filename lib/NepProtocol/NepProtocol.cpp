@@ -79,7 +79,9 @@ const char* const kErrorStateOptions[] = {
 
 const char* const kOperatingModeOptions[] = {
     "Deep Sleep", "Awake Standby", "Active Standby", "Generating",
-    "Unknown State", nullptr};
+    "Unknown State",
+    "Offline",  // never produced by the parser; the gateway reports it when the inverter is silent
+    nullptr};
 
 const char* errorStateName(uint16_t status_code) {
   switch (status_code) {

@@ -26,6 +26,18 @@ views:
           - type: conditional
             conditions:
               - condition: state
+                entity: binary_sensor.nep_bdm_30ca0390_inverter_online
+                state: "off"
+            card:
+              type: markdown
+              content: >-
+                Wechselrichter offline: keine Daten seit
+                {{ relative_time(states.sensor.nep_bdm_30ca0390_ac_output_power.last_changed) }}.
+                Nachts ist das normal.
+
+          - type: conditional
+            conditions:
+              - condition: state
                 entity: sensor.nep_bdm_30ca0390_error_state
                 state_not: OK
             card:
