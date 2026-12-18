@@ -49,6 +49,7 @@ src/time_sync.cpp              NTP und Zeitformat des Wechselrichters
 src/mqtt_publisher.cpp         MQTT, Home-Assistant-Discovery, Puffer bei Ausfall
 test/test_native/              Unity-Tests für den Parser (laufen auf dem PC)
 tools/send_test_packet.py      schickt ein Testpaket an das Gateway
+homeassistant/dashboard.yaml   fertiges Lovelace-Dashboard
 ```
 
 ## Einrichtung
@@ -322,6 +323,24 @@ seriellen Monitor erscheinen). Die Seite aktualisiert sich alle 10 Sekunden.
 Solange WLAN oder MQTT noch nie erfolgreich waren, verlinkt sie auf das
 Setup-Formular. Die IP steht im seriellen Monitor
 (`STA got IP ...`) oder in der Geräteliste des Routers.
+
+## Dashboard in Home Assistant
+
+In `homeassistant/dashboard.yaml` liegt ein fertiges Dashboard mit
+Standardkarten (ohne HACS): Leistungs-Gauge, Tagesertrag, Betriebsart, Strom je
+Eingang, Verlaufsgrafiken, Ertrag pro Tag als Balken und eine Warnung bei
+Störung.
+
+Einrichten: *Einstellungen → Dashboards → Dashboard hinzufügen → Neues
+Dashboard von Grund auf*, dann öffnen, *Bearbeiten → ⋮ → Raw-Konfigurationseditor*,
+den Inhalt der Datei einfügen und speichern. Vorher `30ca0390` in der Datei
+durch die eigene Seriennummer ersetzen (steht auf der Statusseite des
+Gateways). Die Entitäts-IDs folgen dem Schema
+`sensor.nep_bdm_<serial>_<sensorname>`; die tatsächlichen IDs stehen unter
+*Einstellungen → Geräte → NEP BDM (<serial>)*.
+
+Für das Energie-Dashboard von HA eignet sich `Daily Energy` als
+Solarproduktion (*Einstellungen → Dashboards → Energie → Solarmodule*).
 
 ## Testen ohne Wechselrichter
 

@@ -1,0 +1,154 @@
+# Lovelace dashboard for the NEP gateway, standard cards only (no HACS).
+#
+# Entity ids follow the MQTT discovery naming "device name + sensor name":
+#   sensor.nep_bdm_<serial>_<sensor name slug>
+# Replace 30ca0390 with your inverter serial (see the gateway status page),
+# or check the actual ids under Settings > Devices > NEP BDM (<serial>).
+#
+# Install: Settings > Dashboards > Add dashboard > "New dashboard from scratch",
+# open it, Edit > three dots > "Raw configuration editor", paste, save.
+title: Solar
+views:
+  - title: Wechselrichter
+    path: nep
+    icon: mdi:solar-power-variant
+    type: sections
+    max_columns: 3
+    sections:
+      # ---- Column 1: live values ----
+      - type: grid
+        cards:
+          - type: heading
+            heading: NEP BDM-600
+            heading_style: title
+            icon: mdi:solar-power-variant
+
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: sensor.nep_bdm_30ca0390_error_state
+                state_not: OK
+            card:
+              type: markdown
+              content: >-
+                **Störung:** {{ states('sensor.nep_bdm_30ca0390_error_state') }}
+
+          - type: gauge
+            entity: sensor.nep_bdm_30ca0390_ac_output_power
+            name: Aktuelle Leistung
+            unit: W
+            min: 0
+            max: 600
+            needle: true
+            severity:
+              green: 0
+              yellow: 400
+              red: 560
+
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_daily_energy
+            name: Heute
+            icon: mdi:counter
+            color: amber
+
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_operating_mode
+            name: Betriebsart
+            icon: mdi:state-machine
+            color: green
+
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_dc_current_input_1
+            name: Eingang 1
+            icon: mdi:solar-panel
+            color: orange
+
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_dc_current_input_2
+            name: Eingang 2
+            icon: mdi:solar-panel
+            color: orange
+
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_dsp_temperature
+            name: Temperatur
+            icon: mdi:thermometer
+            color: red
+
+      # ---- Column 2: history ----
+      - type: grid
+        cards:
+          - type: heading
+            heading: Verlauf
+            heading_style: title
+            icon: mdi:chart-line
+
+          - type: history-graph
+            title: Leistung (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_ac_output_power
+                name: AC-Leistung
+
+          - type: history-graph
+            title: DC-Strom je Eingang (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_dc_current_input_1
+                name: Eingang 1
+              - entity: sensor.nep_bdm_30ca0390_dc_current_input_2
+                name: Eingang 2
+
+          - type: statistics-graph
+            title: Ertrag pro Tag
+            chart_type: bar
+            period: day
+            days_to_show: 30
+            stat_types:
+              - change
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_daily_energy
+                name: Wh
+
+      # ---- Column 3: details ----
+      - type: grid
+        cards:
+          - type: heading
+            heading: Details
+            heading_style: title
+            icon: mdi:information-outline
+
+          - type: entities
+            title: Netz und Gerät
+            show_header_toggle: false
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_ac_grid_frequency
+                name: Netzfrequenz
+              - entity: sensor.nep_bdm_30ca0390_internal_bus_voltage
+                name: Interne Busspannung
+              - entity: sensor.nep_bdm_30ca0390_reactive_power
+                name: Blindleistung (Diagnose)
+              - entity: sensor.nep_bdm_30ca0390_error_state
+                name: Fehlerzustand
+              - entity: sensor.nep_bdm_30ca0390_operating_mode
+                name: Betriebsart
+
+          - type: entities
+            title: DC-Seite (geschätzt)
+            show_header_toggle: false
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_dc_pv_current
+                name: DC-Strom gesamt
+              - entity: sensor.nep_bdm_30ca0390_dc_pv_voltage
+                name: DC-Spannung
+              - entity: sensor.nep_bdm_30ca0390_dc_pv_power
+                name: DC-Leistung
+              - entity: sensor.nep_bdm_30ca0390_inverter_efficiency
+                name: Wirkungsgrad
+
+          - type: history-graph
+            title: Temperatur (24 h)
+            hours_to_show: 24
+            entities:
+              - entity: sensor.nep_bdm_30ca0390_dsp_temperature
+                name: DSP
