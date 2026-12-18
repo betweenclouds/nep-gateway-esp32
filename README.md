@@ -162,7 +162,7 @@ damit es dem Wechselrichter die Uhrzeit liefern kann.
 - Gateway läuft, Statusseite erreichbar, `AP started` im Log.
 - SSID und Passwort des Gateway-AP bereithalten (Abschnitt *Access point* im
   Setup-Formular, Vorgabe `nep-gateway-xxxxxx`).
-- Handy oder Laptop mit WLAN und Browser, alternativ die NEPViewer-App.
+- Handy oder Laptop mit WLAN und Browser. Die NEPViewer-App ist nicht nötig.
 - Die *AP Number* vom Typenschild des Wechselrichters (acht Zeichen unter dem
   Barcode), sie ist Teil des Hotspot-Namens.
 - Tageslicht: Der Wechselrichter wird nur von den PV-Modulen versorgt. Ohne
@@ -189,18 +189,24 @@ Reihenfolge:
    Hotspot-Passwort ist `12345678`. Der Hotspot bleibt, solange DC anliegt
    und AC getrennt ist.
 4. **Verbinden**: Mit Handy oder Laptop mit dem Hotspot `MI-xxxxxxxx`
-   verbinden. Zwei Wege:
-   - **Browser** (laut Handbuch): `http://10.10.100.254/` öffnen, über
-     *Search* die SSID des Gateways wählen oder SSID und AP-Passwort von Hand
-     eintragen, jeweils mit OK bestätigen. Nur 2.4 GHz wird unterstützt, der
-     Gateway-AP erfüllt das.
-   - **NEPViewer-App** (laut NEP-Tech-Note „Configuring BDM WiFi“): In der
-     App *WiFi Configuration* wählen, SSID und Passwort des Gateway-AP
-     eintragen, dann das Handy mit dem Hotspot `MI-xxxxxxxx` verbinden, zur
-     App zurückkehren und warten, bis der Wechselrichter die Konfiguration
-     übernommen und neu gestartet hat. Die Prüfschritte der App am Ende
-     (Verbindung zur Cloud) schlagen beim lokalen Gateway fehl, das ist
-     erwartbar und kann übersprungen werden.
+   verbinden (Passwort `12345678`). Die NEP-App ist dafür nicht nötig, der
+   Browser-Weg aus dem Handbuch reicht und passt besser zum lokalen Gateway:
+   - Im Browser `http://10.10.100.254/` öffnen, ausdrücklich mit `http://`,
+     nicht `https://`.
+   - Über *Search* die SSID des Gateway-AP wählen oder SSID und AP-Passwort
+     von Hand eintragen, jeweils mit OK bestätigen. Nur 2.4 GHz wird
+     unterstützt, der Gateway-AP erfüllt das.
+   - Handy-Tipp: Manche Android-Geräte wechseln automatisch zurück ins
+     Heim-WLAN, weil der Hotspot kein Internet hat. Dann in den
+     WLAN-Einstellungen „trotzdem verbunden bleiben“ wählen oder kurz die
+     mobilen Daten ausschalten.
+
+   Alternativ geht es auch mit der NEPViewer-App (NEP-Tech-Note „Configuring
+   BDM WiFi“): dort *WiFi Configuration* wählen, SSID und Passwort des
+   Gateway-AP eintragen, Handy mit dem Hotspot verbinden, zur App zurück und
+   warten, bis der Wechselrichter neu gestartet ist. Die Prüfschritte am
+   Ende (Verbindung zur NEP-Cloud, Konto) schlagen beim lokalen Gateway
+   erwartbar fehl und können übersprungen werden.
 5. **AC ein**: Netzstecker wieder einstecken bzw. Sicherung einschalten. Laut
    Handbuch ist das WLAN danach verbunden; die LED wechselt in den
    Ein-Sekunden-Takt, sobald der Wechselrichter einspeist. NEP gibt an, dass
