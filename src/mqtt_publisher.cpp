@@ -1,0 +1,263 @@
+#include "mqtt_publisher.h"
+
+#include <ArduinoJson.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <math.h>
+
+#include "config.h"
+#include "log.h"
+#include "secrets.h"
+#include "wifi_manager.h"
+
+namespace mqtt_publisher {
+
+namespace {
+
+const char* kTag = "mqtt";
+
+WiFiClient g_net;
+PubSubClient g_client(g_net);
+char g_clientId[32];
+uint32_t g_lastAttempt = 0;
+bool g_wasConnected = false;
+
+// Serial numbers for which discovery has been published this session.
+uint32_t g_knownSerials[cfg::kMaxKnownSerials];
+size_t g_knownCount = 0;
+
+// Last measurement buffered while offline.
+bool g_pending = false;
+nep::Telemetry g_pendingTelemetry;
+uint8_t g_pendingRaw[nep::kPacketSize];
+size_t g_pendingRawLen = 0;
+
+struct SensorDef {
+  const char* id;
+  const char* name;
+  const char* deviceClass;   // nullptr = none
+  const char* unit;          // nullptr = none
+  const char* key;
+  const char* stateClass;    // nullptr = none
+  const char* const* options;  // enum options or nullptr
+};
+
+const SensorDef kSensors[] = {
+    {"ac_power", "AC Output Power", "power", "W", "ac_power_w", "measurement", nullptr},
+    {"ac_voltage", "AC Grid Voltage", "voltage", "V", "ac_voltage_v", "measurement", nullptr},
+    {"ac_freq", "AC Grid Frequency", "frequency", "Hz", "ac_freq_hz", "measurement", nullptr},
+    {"dc_voltage", "DC PV Voltage", "voltage", "V", "dc_voltage_v", "measurement", nullptr},
+    {"dc_current", "DC PV Current", "current", "A", "dc_current_a", "measurement", nullptr},
+    {"dc_power", "DC PV Power", "power", "W", "dc_power_w", "measurement", nullptr},
+    {"efficiency", "Inverter Efficiency", nullptr, "%", "efficiency_percent", "measurement", nullptr},
+    {"temperature", "DSP Temperature", "temperature", "°C", "temperature_c", "measurement", nullptr},
+    {"daily_energy", "Daily Energy", "energy", "Wh", "daily_energy_wh", "total_increasing", nullptr},
+    {"reactive_power", "Reactive Power", "reactive_power", "var", "reactive_power_var", "measurement", nullptr},
+    {"error_state", "Error State", "enum", nullptr, "error_state", nullptr, nep::kErrorStateOptions},
+    {"operating_mode", "Operating Mode", "enum", nullptr, "operating_mode", nullptr, nep::kOperatingModeOptions},
+};
+
+double round2(float v) { return static_cast<double>(roundf(v * 100.0f)) / 100.0; }
+
+bool publishRaw(const char* topic, const char* payload, bool retained) {
+  const bool ok = g_client.publish(topic, payload, retained);
+  if (!ok) {
+    LOG(kTag, "publish to %s failed (%u bytes, buffer %u)", topic, static_cast<unsigned>(strlen(payload)),
+        static_cast<unsigned>(cfg::kMqttBufferSize));
+  }
+  return ok;
+}
+
+bool isKnownSerial(uint32_t serial) {
+  for (size_t i = 0; i < g_knownCount; ++i) {
+    if (g_knownSerials[i] == serial) return true;
+  }
+  return false;
+}
+
+void rememberSerial(uint32_t serial) {
+  if (isKnownSerial(serial)) return;
+  if (g_knownCount < cfg::kMaxKnownSerials) {
+    g_knownSerials[g_knownCount++] = serial;
+  } else {
+    g_knownSerials[g_knownCount - 1] = serial;  // overwrite the newest slot
+  }
+}
+
+void forgetSerials() { g_knownCount = 0; }
+
+void publishDiscovery(const nep::Telemetry& t) {
+  char deviceId[32];
+  char stateTopic[48];
+  snprintf(deviceId, sizeof(deviceId), "nep_bdm_%s", t.serial_hex);
+  snprintf(stateTopic, sizeof(stateTopic), "%s%s", cfg::kMqttTelemetryPrefix, t.serial_hex);
+
+  size_t ok = 0;
+  for (const SensorDef& s : kSensors) {
+    JsonDocument doc;
+    doc["name"] = s.name;
+    doc["state_topic"] = stateTopic;
+    char tmpl[64];
+    snprintf(tmpl, sizeof(tmpl), "{{ value_json.%s }}", s.key);
+    doc["value_template"] = tmpl;
+    char uid[48];
+    snprintf(uid, sizeof(uid), "nep_%s_%s", t.serial_hex, s.id);
+    doc["unique_id"] = uid;
+    doc["availability_topic"] = cfg::kMqttStatusTopic;
+    if (s.deviceClass != nullptr) doc["device_class"] = s.deviceClass;
+    if (s.unit != nullptr) doc["unit_of_measurement"] = s.unit;
+    if (s.stateClass != nullptr) doc["state_class"] = s.stateClass;
+    if (s.options != nullptr) {
+      JsonArray opts = doc["options"].to<JsonArray>();
+      for (const char* const* o = s.options; *o != nullptr; ++o) opts.add(*o);
+    }
+    JsonObject dev = doc["device"].to<JsonObject>();
+    JsonArray ids = dev["identifiers"].to<JsonArray>();
+    ids.add(deviceId);
+    char devName[40];
+    snprintf(devName, sizeof(devName), "NEP BDM (%s)", t.serial_hex);
+    dev["name"] = devName;
+    dev["manufacturer"] = "Northern Electric Power (NEP)";
+    dev["model"] = "BDM";
+    dev["sw_version"] = t.version;
+
+    char topic[96];
+    snprintf(topic, sizeof(topic), "%s/sensor/nep_%s/%s/config", cfg::kHaDiscoveryPrefix, t.serial_hex, s.id);
+    char payload[768];
+    const size_t len = serializeJson(doc, payload, sizeof(payload));
+    if (len >= sizeof(payload) - 1) {
+      LOG(kTag, "discovery payload for %s truncated", s.id);
+      continue;
+    }
+    if (publishRaw(topic, payload, true)) ++ok;
+  }
+  LOG(kTag, "Published HA discovery for serial %s (%u/%u sensors)", t.serial_hex, static_cast<unsigned>(ok),
+      static_cast<unsigned>(sizeof(kSensors) / sizeof(kSensors[0])));
+  rememberSerial(t.serial);
+}
+
+void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
+  if (!isKnownSerial(t.serial)) publishDiscovery(t);
+
+  JsonDocument doc;
+  doc["ac_power_w"] = round2(t.ac_power_w);
+  doc["ac_voltage_v"] = round2(t.ac_voltage_v);
+  doc["ac_freq_hz"] = round2(t.ac_freq_hz);
+  doc["dc_voltage_v"] = round2(t.dc_voltage_v);
+  doc["dc_current_a"] = round2(t.dc_current_a);
+  doc["dc_power_w"] = round2(t.dc_power_w);
+  doc["efficiency_percent"] = round2(t.efficiency_percent);
+  doc["temperature_c"] = round2(t.temperature_c);
+  doc["daily_energy_wh"] = round2(t.daily_energy_wh);
+  doc["reactive_power_var"] = round2(t.reactive_power_var);
+  doc["status"] = t.status;
+  doc["error_state"] = t.error_state;
+  doc["operating_mode"] = t.operating_mode;
+  doc["version"] = t.version;
+
+  char payload[512];
+  serializeJson(doc, payload, sizeof(payload));
+  char topic[48];
+  snprintf(topic, sizeof(topic), "%s%s", cfg::kMqttTelemetryPrefix, t.serial_hex);
+  if (publishRaw(topic, payload, false)) {
+    LOG(kTag, "Telemetry -> %s: %s", topic, payload);
+  }
+
+  char hex[2 * nep::kPacketSize + 1];
+  bytesToHex(raw, rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen, hex, sizeof(hex));
+  snprintf(topic, sizeof(topic), "%s%s", cfg::kMqttRawPrefix, t.serial_hex);
+  publishRaw(topic, hex, false);
+}
+
+void onMessage(char* topic, uint8_t* payload, unsigned int len) {
+  if (strcmp(topic, cfg::kHaStatusTopic) != 0) return;
+  if (len == 6 && memcmp(payload, "online", 6) == 0) {
+    LOG(kTag, "Home Assistant came online, discovery will be re-sent");
+    forgetSerials();
+    if (g_pendingTelemetry.serial != 0) publishDiscovery(g_pendingTelemetry);
+  }
+}
+
+void onConnected() {
+  LOG(kTag, "Connected to %s:%d as %s", MQTT_HOST, MQTT_PORT, g_clientId);
+  g_client.publish(cfg::kMqttStatusTopic, "online", true);
+  g_client.subscribe(cfg::kHaStatusTopic);
+  forgetSerials();  // re-announce after every reconnect
+  if (g_pending) {
+    LOG(kTag, "Flushing buffered measurement");
+    g_pending = false;
+    sendTelemetry(g_pendingTelemetry, g_pendingRaw, g_pendingRawLen);
+  }
+}
+
+void tryConnect() {
+  const uint32_t now = millis();
+  if (now - g_lastAttempt < cfg::kMqttReconnectIntervalMs) return;
+  g_lastAttempt = now;
+  LOG(kTag, "Connecting to %s:%d...", MQTT_HOST, MQTT_PORT);
+  // Last will: mark the gateway offline when the connection drops.
+  if (g_client.connect(g_clientId, MQTT_USER, MQTT_PASS, cfg::kMqttStatusTopic, 1, true, "offline")) {
+    onConnected();
+  } else {
+    LOG(kTag, "Connect failed, state %d", g_client.state());
+  }
+}
+
+}  // namespace
+
+void begin() {
+  uint64_t mac = ESP.getEfuseMac();
+  snprintf(g_clientId, sizeof(g_clientId), "%s%06x", cfg::kMqttClientIdPrefix,
+           static_cast<unsigned>(mac & 0xFFFFFF));
+  g_client.setServer(MQTT_HOST, MQTT_PORT);
+  g_client.setBufferSize(cfg::kMqttBufferSize);
+  g_client.setKeepAlive(30);
+  g_client.setSocketTimeout(2);
+  g_client.setCallback(onMessage);
+  g_net.setTimeout(2);
+  LOG(kTag, "Client id %s, broker %s:%d", g_clientId, MQTT_HOST, MQTT_PORT);
+}
+
+void loop() {
+  if (!wifi_manager::staConnected()) {
+    if (g_wasConnected) {
+      LOG(kTag, "STA down, MQTT offline");
+      g_wasConnected = false;
+    }
+    return;
+  }
+  if (!g_client.connected()) {
+    if (g_wasConnected) {
+      LOG(kTag, "Connection lost, state %d", g_client.state());
+      g_wasConnected = false;
+    }
+    tryConnect();
+    g_wasConnected = g_client.connected();
+    return;
+  }
+  g_wasConnected = true;
+  g_client.loop();
+}
+
+bool connected() { return g_client.connected(); }
+
+void publishTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
+  g_pendingTelemetry = t;
+  g_pendingRawLen = rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen;
+  memcpy(g_pendingRaw, raw, g_pendingRawLen);
+  if (!g_client.connected()) {
+    g_pending = true;
+    LOG(kTag, "Offline, measurement buffered");
+    return;
+  }
+  sendTelemetry(t, raw, rawLen);
+}
+
+void publishInvalid(const uint8_t* raw, size_t rawLen) {
+  if (!g_client.connected()) return;
+  char hex[2 * cfg::kHttpMaxBodyBytes + 1];
+  bytesToHex(raw, rawLen > cfg::kHttpMaxBodyBytes ? cfg::kHttpMaxBodyBytes : rawLen, hex, sizeof(hex));
+  publishRaw(cfg::kMqttRawInvalidTopic, hex, false);
+}
+
+}  // namespace mqtt_publisher

@@ -1,0 +1,55 @@
+// Non-secret configuration constants. Credentials live in secrets.h.
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace cfg {
+
+// ---- Access point (inverter side) ----
+constexpr uint8_t kApIp[4] = {192, 168, 4, 1};
+constexpr uint8_t kApNetmask[4] = {255, 255, 255, 0};
+constexpr uint8_t kApLeaseStart[4] = {192, 168, 4, 2};
+constexpr uint8_t kApMaxClients = 4;
+// XIAO ESP32-C6 only: set to true when an external antenna is attached
+// to the U.FL connector. The on-board ceramic antenna is used otherwise.
+constexpr bool kUseExternalAntenna = false;
+
+// ---- Station (home WiFi) ----
+constexpr uint32_t kStaReconnectIntervalMs = 30000;
+
+// ---- DNS hijack ----
+constexpr uint16_t kDnsPort = 53;
+
+// ---- HTTP gateway ----
+constexpr uint16_t kHttpPort = 80;
+constexpr uint32_t kHttpTimeoutMs = 3000;      // per request, headers + body
+constexpr size_t kHttpMaxHeaderBytes = 1024;
+constexpr size_t kHttpMaxBodyBytes = 256;
+constexpr const char* kHttpPacketPath = "/i.php";
+// When NTP has not synced yet: true = still answer 200 with the (wrong)
+// RTC time and log a warning, false = answer 503 so the inverter retries.
+constexpr bool kReplyWhenTimeUnsynced = true;
+
+// ---- Time ----
+constexpr const char* kTimezone = "CET-1CEST,M3.5.0,M10.5.0/3";  // Europe/Zurich
+constexpr const char* kNtpServer1 = "pool.ntp.org";
+constexpr const char* kNtpServer2 = "time.google.com";
+constexpr int kMinPlausibleYear = 2024;
+
+// ---- MQTT ----
+constexpr size_t kMqttBufferSize = 1024;
+constexpr uint32_t kMqttReconnectIntervalMs = 5000;
+constexpr const char* kMqttClientIdPrefix = "nep-gw-";
+constexpr const char* kMqttStatusTopic = "nep/gateway/status";
+constexpr const char* kMqttTelemetryPrefix = "nep/telemetry/";
+constexpr const char* kMqttRawPrefix = "nep/raw/";
+constexpr const char* kMqttRawInvalidTopic = "nep/raw/invalid";
+constexpr const char* kHaDiscoveryPrefix = "homeassistant";
+constexpr const char* kHaStatusTopic = "homeassistant/status";
+constexpr size_t kMaxKnownSerials = 4;
+
+// ---- Robustness ----
+constexpr uint32_t kWatchdogTimeoutS = 30;
+
+}  // namespace cfg

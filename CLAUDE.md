@@ -2,7 +2,7 @@
 
 ## Ziel
 
-Firmware für einen ESP32 (PlatformIO, Arduino-Framework), die einen NEP-Mikrowechselrichter (BDM-400/600 und umgelabelte Varianten) **komplett lokal** ausliest:
+Firmware für einen **Seeed XIAO ESP32-C6** (PlatformIO, Arduino-Framework), die einen NEP-Mikrowechselrichter (BDM-400/600 und umgelabelte Varianten) **komplett lokal** ausliest:
 
 1. Der ESP32 öffnet einen **eigenen WLAN-Access-Point**, mit dem sich der Wechselrichter verbindet.
 2. Ein **DNS-Server** auf dem ESP32 beantwortet `www.nepviewer.net` (und jede andere Anfrage) mit der AP-IP des ESP32.
@@ -34,7 +34,8 @@ README.md
 ```
 
 `platformio.ini`:
-- `[env:esp32dev]` mit `platform = espressif32`, `framework = arduino`, `monitor_speed = 115200`
+- Zielboard ist der **Seeed XIAO ESP32-C6**: `[env:xiao_esp32c6]` mit `board = seeed_xiao_esp32c6`, `framework = arduino`, `monitor_speed = 115200`. Der C6 braucht Arduino-Core 3.x oder neuer, deshalb `platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip` (die offizielle `espressif32`-Plattform liefert nur Core 2.x)
+- Der XIAO-Variant schaltet die Antenne (GPIO3 `WIFI_ENABLE`, GPIO14 `WIFI_ANT_CONFIG`) selbst ein; externe Antenne über `config.h` wählbar
 - `lib_deps`: `knolleary/PubSubClient`, `bblanchon/ArduinoJson@^7`
 - `[env:native]` mit `platform = native` und `test_framework = unity` für die Parser-Tests (nur `lib/NepProtocol` bauen)
 
@@ -172,13 +173,13 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 ### Robustheit
 
 - Nichts im `loop()` darf lange blockieren. DNS, HTTP, MQTT und WLAN-Reconnect laufen nicht-blockierend.
-- Hardware-Watchdog aktivieren
+- Hardware-Watchdog aktivieren (Task-Watchdog, IDF-5/6-API `esp_task_wdt_reconfigure`)
 - Optional: ArduinoOTA mit Passwort aus `secrets.h`
 
 ## Fertig ist das Projekt, wenn
 
 1. `pio test -e native` grün ist (Testvektoren und Negativtests)
-2. `pio run -e esp32dev` ohne Warnungen baut
+2. `pio run -e xiao_esp32c6` ohne Warnungen baut
 3. Ein Testskript `tools/send_test_packet.py` existiert, das einen Testvektor per HTTP an `http://<esp-ip>/i.php` schickt und die Zeit-Antwort ausgibt. Damit lässt sich das Gerät ohne Wechselrichter testen.
 4. Das README (Deutsch) erklärt:
    - Einrichtung (`secrets.h`, Flashen)
