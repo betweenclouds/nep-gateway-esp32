@@ -182,17 +182,22 @@ Reihenfolge:
 2. **DC aus**: Die MC4-Stecker der PV-Module abziehen. Nie unter Last
    trennen; das Modul vorher abdecken hilft. Kurz warten, bis die LED
    erloschen ist.
-3. **DC ein**: PV-Module wieder anstecken. Die LED blinkt grün im
-   Zwei-Sekunden-Takt (Standby). Der Wechselrichter öffnet jetzt seinen
-   eigenen WLAN-Hotspot `MI-xxxxxxxx`. Die acht Zeichen sind die
-   *AP Number*, sie steht unter dem Barcode auf dem Typenschild. Das
-   Hotspot-Passwort ist `12345678`. Der Hotspot bleibt, solange DC anliegt
-   und AC getrennt ist.
+3. **DC ein**: PV-Module wieder anstecken. Die LED blinkt jetzt **rot** im
+   Zwei-Sekunden-Takt. Das ist in diesem Schritt normal und kein Defekt:
+   Ohne AC fehlt dem Wechselrichter das Netz, er kann nicht einspeisen und
+   hat noch keine WLAN-Verbindung. Genau so beschreibt es die
+   Beltrona-Kurzanleitung zum BDM-600 („Rot: BDM produziert keinen Strom und
+   hat keine Verbindung zum WiFi oder Gateway“). Etwa eine Minute warten,
+   dann öffnet der Wechselrichter seinen eigenen WLAN-Hotspot
+   `MI-xxxxxxxx`. Die acht Zeichen sind die *AP Number*, sie steht unter dem
+   Barcode auf dem Typenschild. Das Hotspot-Passwort ist `12345678`. Der
+   Hotspot bleibt, solange DC anliegt und AC getrennt ist.
 4. **Verbinden**: Mit Handy oder Laptop mit dem Hotspot `MI-xxxxxxxx`
    verbinden (Passwort `12345678`). Die NEP-App ist dafür nicht nötig, der
    Browser-Weg aus dem Handbuch reicht und passt besser zum lokalen Gateway:
    - Im Browser `http://10.10.100.254/` öffnen, ausdrücklich mit `http://`,
-     nicht `https://`.
+     nicht `https://`. Fragt die Seite nach einem Login, lauten Benutzername
+     und Passwort `admin` / `admin` (Werkseinstellung des WLAN-Moduls).
    - Über *Search* die SSID des Gateway-AP wählen oder SSID und AP-Passwort
      von Hand eintragen, jeweils mit OK bestätigen. Nur 2.4 GHz wird
      unterstützt, der Gateway-AP erfüllt das.
@@ -208,10 +213,21 @@ Reihenfolge:
    Ende (Verbindung zur NEP-Cloud, Konto) schlagen beim lokalen Gateway
    erwartbar fehl und können übersprungen werden.
 5. **AC ein**: Netzstecker wieder einstecken bzw. Sicherung einschalten. Laut
-   Handbuch ist das WLAN danach verbunden; die LED wechselt in den
-   Ein-Sekunden-Takt, sobald der Wechselrichter einspeist. NEP gibt an, dass
-   die Datenübertragung erst nach etwa 20 Minuten beginnt. Der erste
-   `POST /i.php` am Gateway kann also entsprechend auf sich warten lassen.
+   Handbuch ist das WLAN danach verbunden. Die LED wechselt zuerst auf
+   orange (speist ein, noch keine Verbindung) und nach einigen Minuten auf
+   grün (speist ein und ist mit dem Gateway verbunden). Beltrona nennt dafür
+   etwa 10 Minuten, NEP gibt an, dass die Datenübertragung erst nach etwa
+   20 Minuten beginnt. Der erste `POST /i.php` am Gateway kann also
+   entsprechend auf sich warten lassen.
+
+   LED-Farben im Überblick (NEP-Handbuch und Beltrona-Kurzanleitung):
+
+   | LED | Bedeutung |
+   |---|---|
+   | Rot blinkend | Keine Einspeisung, keine WLAN-Verbindung. Normal ohne AC, also während der Einrichtung. Bleibt es nach *AC ein* rot, Netzspannung und Verkabelung prüfen. |
+   | Rot dauerhaft | Erdschlussfehler (GFDI). Anlage prüfen lassen. |
+   | Orange blinkend | Einspeisung läuft, aber keine Verbindung zum WLAN/Gateway. |
+   | Grün blinkend | Einspeisung läuft und Verbindung zum Gateway steht. |
 
 ### Erfolgskontrolle
 
