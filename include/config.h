@@ -4,6 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Set by tools/version_flags.py via platformio.ini; fallbacks for other builds.
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "unknown"
+#endif
+#ifndef FIRMWARE_BUILD
+#define FIRMWARE_BUILD "unknown"
+#endif
+
 namespace cfg {
 
 // ---- Access point (inverter side) ----
@@ -54,6 +62,7 @@ constexpr size_t kMqttBufferSize = 1024;
 constexpr uint32_t kMqttReconnectIntervalMs = 5000;
 constexpr const char* kMqttClientIdPrefix = "nep-gw-";
 constexpr const char* kMqttStatusTopic = "nep/gateway/status";
+constexpr const char* kMqttVersionTopic = "nep/gateway/version";
 constexpr const char* kMqttTelemetryPrefix = "nep/telemetry/";
 constexpr const char* kMqttRawPrefix = "nep/raw/";
 constexpr const char* kMqttRawInvalidTopic = "nep/raw/invalid";

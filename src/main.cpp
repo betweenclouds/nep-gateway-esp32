@@ -124,7 +124,8 @@ void setupOta() {
 void setup() {
   Serial.begin(115200);
   delay(500);
-  LOG(kTag, "NEP gateway starting on %s, Arduino core %s", ESP.getChipModel(), ESP_ARDUINO_VERSION_STR);
+  LOG(kTag, "NEP gateway %s (built %s) on %s, Arduino core %s", FIRMWARE_VERSION, FIRMWARE_BUILD,
+      ESP.getChipModel(), ESP_ARDUINO_VERSION_STR);
 
   settings::begin();
   pinMode(cfg::kResetButtonPin, INPUT_PULLUP);

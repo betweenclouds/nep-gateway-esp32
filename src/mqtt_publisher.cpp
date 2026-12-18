@@ -182,6 +182,7 @@ void onMessage(char* topic, uint8_t* payload, unsigned int len) {
 void onConnected() {
   LOG(kTag, "Connected to %s:%u as %s", settings::get().mqttHost, static_cast<unsigned>(settings::get().mqttPort), g_clientId);
   g_client.publish(cfg::kMqttStatusTopic, "online", true);
+  g_client.publish(cfg::kMqttVersionTopic, FIRMWARE_VERSION " (" FIRMWARE_BUILD ")", true);
   g_client.subscribe(cfg::kHaStatusTopic);
   forgetSerials();  // re-announce after every reconnect
   if (g_pending) {

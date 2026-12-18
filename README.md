@@ -204,6 +204,7 @@ verbindet sich neu.
 | Topic | Inhalt | retained |
 |---|---|---|
 | `nep/gateway/status` | `online` / `offline` (Last Will) | ja |
+| `nep/gateway/version` | Firmware-Version und Build-Zeit | ja |
 | `nep/telemetry/<serial>` | Messwerte als JSON | nein |
 | `nep/raw/<serial>` | Rohpaket als Hex | nein |
 | `nep/raw/invalid` | ungültige Pakete als Hex | nein |
@@ -285,6 +286,11 @@ kompletten HTTP-Header jeder Anfrage:
   `config.h`).
 - `Connect failed, state -2` bei MQTT: Broker nicht erreichbar. `state 5`
   bedeutet falscher Benutzer oder Passwort.
+- Die erste Zeile nach dem Start nennt die Firmware-Version, z. B.
+  `NEP gateway v1.0-3-g967dbd5 (built 2026-12-18T09:40)`. Die Version kommt
+  aus `git describe`, ein `-dirty` am Ende heisst, der Build enthielt nicht
+  committete Änderungen. Mit `git tag v1.0` bekommt sie einen lesbaren Namen.
+  Dieselbe Angabe steht auf der Statusseite und auf `nep/gateway/version`.
 - `Heartbeat: ...` einmal pro Minute mit WLAN-, MQTT- und Zeitstatus,
   Anzahl AP-Clients, Paketzählern und freiem Heap.
 

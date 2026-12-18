@@ -147,6 +147,7 @@ void sendStatusPage() {
       "<title>NEP Gateway</title><style>body{font-family:sans-serif;margin:2em}"
       "table{border-collapse:collapse}td{padding:2px 12px;border-bottom:1px solid #ddd}</style></head><body>"
       "<h1>NEP Gateway</h1>%s<h2>Gateway</h2><table>"
+      "<tr><td>Firmware</td><td>%s (built %s)</td></tr>"
       "<tr><td>Uptime</td><td>%lu s</td></tr>"
       "<tr><td>Local time</td><td>%s (%s)</td></tr>"
       "<tr><td>STA</td><td>%s, IP %s, RSSI %d dBm</td></tr>"
@@ -159,7 +160,7 @@ void sendStatusPage() {
       settings::setupAllowed()
           ? "<p><b>Not yet verified:</b> home WiFi or MQTT login has not succeeded so far. <a href=\"/config\">Edit setup</a></p>"
           : "",
-      millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
+      FIRMWARE_VERSION, FIRMWARE_BUILD, millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
       apSsid, WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
       clients, s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected",
