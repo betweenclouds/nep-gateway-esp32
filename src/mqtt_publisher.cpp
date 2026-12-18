@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "config.h"
+#include "gateway_state.h"
 #include "log.h"
 #include "settings.h"
 #include "wifi_manager.h"
@@ -32,6 +33,17 @@ nep::Telemetry g_lastTelemetry;
 uint8_t g_lastRaw[nep::kPacketSize];
 size_t g_lastRawLen = 0;
 bool g_pending = false;
+// After discovery for a new serial, HA needs a moment to create the entities
+// and subscribe; the telemetry sent right after is lost (not retained). Resend
+// it once a few seconds later.
+unsigned long g_resendAtMillis = 0;
+constexpr unsigned long kResendAfterDiscoveryMs = 5000;
+constexpr unsigned long kResendMaxAgeMs = 15UL * 60UL * 1000UL;  // don't resend stale values
+
+void scheduleResend() {
+  if (!g_state.haveTelemetry || millis() - g_state.lastPacketMillis > kResendMaxAgeMs) return;
+  g_resendAtMillis = millis() + kResendAfterDiscoveryMs;
+}
 
 struct SensorDef {
   const char* id;
@@ -144,9 +156,7 @@ void publishDiscovery(const nep::Telemetry& t) {
   rememberSerial(t.serial);
 }
 
-void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
-  if (!isKnownSerial(t.serial)) publishDiscovery(t);
-
+void publishJson(const nep::Telemetry& t) {
   JsonDocument doc;
   doc["ac_power_w"] = round2(t.ac_power_w);
   doc["bus_voltage_v"] = round2(t.bus_voltage_v);
@@ -176,7 +186,16 @@ void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
   if (publishRaw(topic, payload, false)) {
     LOG(kTag, "Telemetry -> %s: %s", topic, payload);
   }
+}
 
+void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
+  if (!isKnownSerial(t.serial)) {
+    publishDiscovery(t);
+    scheduleResend();
+  }
+  publishJson(t);
+
+  char topic[48];
   char hex[2 * nep::kPacketSize + 1];
   bytesToHex(raw, rawLen > nep::kPacketSize ? nep::kPacketSize : rawLen, hex, sizeof(hex));
   snprintf(topic, sizeof(topic), "%s%s", cfg::kMqttRawPrefix, t.serial_hex);
@@ -188,7 +207,10 @@ void onMessage(char* topic, uint8_t* payload, unsigned int len) {
   if (len == 6 && memcmp(payload, "online", 6) == 0) {
     LOG(kTag, "Home Assistant came online, discovery will be re-sent");
     forgetSerials();
-    if (g_lastTelemetry.serial != 0) publishDiscovery(g_lastTelemetry);
+    if (g_lastTelemetry.serial != 0) {
+      publishDiscovery(g_lastTelemetry);
+      scheduleResend();
+    }
   }
 }
 
@@ -249,6 +271,11 @@ void loop() {
   g_wasConnected = up;
   if (up) {
     g_client.loop();
+    if (g_resendAtMillis != 0 && static_cast<long>(millis() - g_resendAtMillis) >= 0) {
+      g_resendAtMillis = 0;
+      LOG(kTag, "Resending telemetry after discovery");
+      publishJson(g_lastTelemetry);
+    }
   } else if (wifi_manager::staConnected()) {
     tryConnect();
     g_wasConnected = g_client.connected();
