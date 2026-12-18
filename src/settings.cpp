@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_mac.h>
 
 #include "config.h"
 #include "log.h"
@@ -44,6 +45,9 @@ namespace {
 
 const char* kTag = "cfg";
 const char* kNamespace = "nepgw";
+// Bump when the meaning of stored keys changes. v2: "provisioned" also
+// requires a successful MQTT connection, so v1 flags are cleared on load.
+constexpr uint16_t kSchemaVersion = 2;
 Settings g_settings;
 
 void applyDefaults(Settings& s) {
@@ -58,9 +62,9 @@ void applyDefaults(Settings& s) {
   strlcpy(s.mqttPass, MQTT_PASS, sizeof(s.mqttPass));
   strlcpy(s.otaPass, OTA_PASSWORD, sizeof(s.otaPass));
   if (s.apSsid[0] == '\0') {
-    const uint64_t mac = ESP.getEfuseMac();
-    snprintf(s.apSsid, sizeof(s.apSsid), "%s%06x", cfg::kDefaultApSsidPrefix,
-             static_cast<unsigned>((mac >> 24) & 0xFFFFFF));
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(s.apSsid, sizeof(s.apSsid), "%s%02x%02x%02x", cfg::kDefaultApSsidPrefix, mac[3], mac[4], mac[5]);
   }
   if (strlen(s.apPass) < 8) strlcpy(s.apPass, cfg::kDefaultApPass, sizeof(s.apPass));
 }
@@ -85,7 +89,19 @@ void begin() {
     prefs.getString("mqtt_pass", g_settings.mqttPass, sizeof(g_settings.mqttPass));
     prefs.getString("ota_pass", g_settings.otaPass, sizeof(g_settings.otaPass));
     g_settings.provisioned = prefs.getBool("provisioned", false);
-    LOG(kTag, "Loaded settings from NVS (provisioned: %s)", g_settings.provisioned ? "yes" : "no");
+    const uint16_t ver = prefs.getUShort("ver", 1);
+    LOG(kTag, "Loaded settings from NVS v%u (provisioned: %s)", static_cast<unsigned>(ver),
+        g_settings.provisioned ? "yes" : "no");
+    if (ver < kSchemaVersion) {
+      g_settings.provisioned = false;
+      prefs.end();
+      if (prefs.begin(kNamespace, false)) {
+        prefs.putBool("provisioned", false);
+        prefs.putUShort("ver", kSchemaVersion);
+      }
+      LOG(kTag, "Migrated settings to v%u, setup page re-enabled until MQTT is verified",
+          static_cast<unsigned>(kSchemaVersion));
+    }
   } else {
     LOG(kTag, "NVS empty, using factory defaults");
   }
@@ -114,6 +130,7 @@ bool save(const Settings& s) {
   prefs.putString("mqtt_pass", s.mqttPass);
   prefs.putString("ota_pass", s.otaPass);
   prefs.putBool("provisioned", s.provisioned);
+  prefs.putUShort("ver", kSchemaVersion);
   prefs.end();
   g_settings = s;
   LOG(kTag, "Settings saved");
@@ -128,7 +145,7 @@ void markProvisioned() {
     prefs.putBool("provisioned", true);
     prefs.end();
   }
-  LOG(kTag, "Home WiFi verified, setup page is now disabled");
+  LOG(kTag, "Home WiFi%s verified, setup page is now disabled", g_settings.mqttHost[0] ? " and MQTT" : "");
 }
 
 void erase() {

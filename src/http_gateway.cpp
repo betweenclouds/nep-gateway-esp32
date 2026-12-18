@@ -7,6 +7,7 @@
 
 #include "gateway_state.h"
 #include "log.h"
+#include "mqtt_publisher.h"
 #include "settings.h"
 #include "time_sync.h"
 #include "wifi_manager.h"
@@ -33,6 +34,7 @@ long g_contentLength = -1;  // -1 = header absent
 char g_method[8];
 char g_path[64];
 char g_peer[16];
+bool g_quiet = false;  // status page requests: serial only, keep the page log readable
 
 void finish() {
   g_client.stop();
@@ -51,7 +53,11 @@ void sendResponse(int code, const char* reason, const char* contentType, const c
   g_client.write(reinterpret_cast<const uint8_t*>(head), static_cast<size_t>(n));
   if (bodyLen > 0) g_client.write(reinterpret_cast<const uint8_t*>(body), bodyLen);
   g_client.flush();
-  LOG(kTag, "-> %d %s (%u bytes)", code, reason, static_cast<unsigned>(bodyLen));
+  if (g_quiet) {
+    LOGV(kTag, "-> %d %s (%u bytes)", code, reason, static_cast<unsigned>(bodyLen));
+  } else {
+    LOG(kTag, "-> %d %s (%u bytes)", code, reason, static_cast<unsigned>(bodyLen));
+  }
 }
 
 void sendText(int code, const char* reason, const char* body) {
@@ -78,14 +84,20 @@ bool parseHeaders() {
 }
 
 void logRequest() {
-  LOG(kTag, "Request from %s: %s %s, content-length %ld, body %u bytes", g_peer, g_method, g_path,
-      g_contentLength, static_cast<unsigned>(g_bodyLen));
+  g_quiet = (strcmp(g_method, "GET") == 0) &&
+            (strcmp(g_path, "/") == 0 || strcmp(g_path, "/favicon.ico") == 0 || strcmp(g_path, cfg::kHttpConfigPath) == 0);
+  if (g_quiet) {
+    LOGV(kTag, "Request from %s: %s %s", g_peer, g_method, g_path);
+  } else {
+    LOG(kTag, "Request from %s: %s %s, content-length %ld, body %u bytes", g_peer, g_method, g_path,
+        g_contentLength, static_cast<unsigned>(g_bodyLen));
+  }
   // Header dump, one log line per header line.
   const char* p = g_header;
   while (*p != '\0') {
     const char* end = strstr(p, "\r\n");
     if (end == nullptr) end = p + strlen(p);
-    if (end > p) LOG(kTag, "  | %.*s", static_cast<int>(end - p), p);
+    if (end > p) LOGV(kTag, "  | %.*s", static_cast<int>(end - p), p);
     if (*end == '\0') break;
     p = end + 2;
   }
@@ -96,8 +108,11 @@ void logRequest() {
   }
 }
 
+void appendEscaped(char* out, size_t outSize, const char* src);
+void appendText(char* out, size_t outSize, const char* text);
+
 void sendStatusPage() {
-  static char page[3072];
+  static char page[12288];
   char lastTime[24] = "never";
   if (g_state.lastPacketTime != 0) {
     time_sync::formatHuman(g_state.lastPacketTime, lastTime, sizeof(lastTime));
@@ -118,16 +133,16 @@ void sendStatusPage() {
       "<tr><td>STA</td><td>%s, IP %s, RSSI %d dBm</td></tr>"
       "<tr><td>AP</td><td>%s, IP %s, %d client(s)</td></tr>"
       "<tr><td>Last AP client</td><td>%s / %s</td></tr>"
-      "<tr><td>MQTT</td><td>%s</td></tr>"
+      "<tr><td>MQTT</td><td>%s (%s)</td></tr>"
       "<tr><td>Packets</td><td>%lu valid, %lu invalid</td></tr>"
       "<tr><td>Last packet</td><td>%s</td></tr></table>",
       settings::setupAllowed()
-          ? "<p><b>Not yet verified:</b> the home WiFi has not been joined so far. <a href=\"/config\">Edit setup</a></p>"
+          ? "<p><b>Not yet verified:</b> home WiFi or MQTT login has not succeeded so far. <a href=\"/config\">Edit setup</a></p>"
           : "",
       millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
       WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
-      s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected",
+      s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected", mqtt_publisher::stateText(),
       static_cast<unsigned long>(s.validPackets), static_cast<unsigned long>(s.invalidPackets), lastTime);
 
   if (s.haveTelemetry && n > 0 && static_cast<size_t>(n) < sizeof(page)) {
@@ -152,7 +167,14 @@ void sendStatusPage() {
         t.status, t.error_state, t.operating_mode, t.version, t.version_raw, t.flags, s.lastRawHex);
   }
   if (n > 0 && static_cast<size_t>(n) < sizeof(page)) {
-    n += snprintf(page + n, sizeof(page) - n, "</body></html>");
+    n += snprintf(page + n, sizeof(page) - n, "<h2>Recent log</h2><pre style=\"font-size:.8em;overflow-x:auto\">");
+    for (size_t i = 0; i < logCount() && static_cast<size_t>(n) < sizeof(page); ++i) {
+      appendEscaped(page, sizeof(page), logLine(i));
+      appendText(page, sizeof(page), "\n");
+      n = static_cast<int>(strlen(page));
+    }
+    appendText(page, sizeof(page), "</pre></body></html>");
+    n = static_cast<int>(strlen(page));
   }
   if (n < 0) n = 0;
   if (static_cast<size_t>(n) >= sizeof(page)) n = sizeof(page) - 1;
@@ -244,7 +266,7 @@ void sendSetupForm(const char* message) {
   appendField(page, sizeof(page), "OTA password", "ota_pass", st.otaPass, true, "Empty = OTA disabled");
   appendText(page, sizeof(page),
              "<button type=\"submit\">Save and restart</button></form>"
-             "<p><small>This page disappears once the gateway has joined the home WiFi. "
+             "<p><small>This page disappears once the gateway has joined the home WiFi and the MQTT broker accepted the login. "
              "Hold BOOT while powering on to return to setup.</small></p></body></html>");
   sendResponse(200, "OK", "text/html", page, strlen(page));
 }
@@ -343,8 +365,8 @@ void handleConfigPost() {
   appendText(page, sizeof(page), "</b>. Configure the inverter to use the access point <b>");
   appendEscaped(page, sizeof(page), s.apSsid);
   appendText(page, sizeof(page),
-             "</b>.</p><p>If the home WiFi password was wrong, this setup page stays available "
-             "on the access point until the first successful connection.</p></body></html>");
+             "</b>.</p><p>If the WiFi or MQTT password was wrong, this setup page stays available at "
+             "/config until both connections succeeded once.</p></body></html>");
   sendResponse(200, "OK", "text/html", page, strlen(page));
   g_state.restartAtMillis = millis() + 1500;
 }
@@ -386,6 +408,8 @@ void handleRequest() {
     } else {
       sendStatusPage();
     }
+  } else if (strcmp(g_method, "GET") == 0 && strcmp(g_path, "/favicon.ico") == 0) {
+    sendText(404, "Not Found", "");
   } else if (strcmp(g_method, "GET") == 0 && !settings::configured()) {
     // Setup mode: steer stray requests (captive-portal probes etc.) to the form.
     static const char kRedirect[] = "<a href=\"/\">setup</a>";
@@ -396,7 +420,7 @@ void handleRequest() {
                            wifi_manager::apIp().toString().c_str(), static_cast<unsigned>(sizeof(kRedirect) - 1));
     g_client.write(reinterpret_cast<const uint8_t*>(head), static_cast<size_t>(n));
     g_client.write(reinterpret_cast<const uint8_t*>(kRedirect), sizeof(kRedirect) - 1);
-    LOG(kTag, "-> 302 to setup page");
+    LOGV(kTag, "-> 302 to setup page");
   } else {
     sendText(404, "Not Found", "not found");
   }
@@ -414,8 +438,9 @@ void acceptClient() {
   g_method[0] = '\0';
   g_path[0] = '\0';
   g_deadline = millis() + cfg::kHttpTimeoutMs;
+  g_quiet = false;
   strlcpy(g_peer, g_client.remoteIP().toString().c_str(), sizeof(g_peer));
-  LOG(kTag, "Connection from %s", g_peer);
+  LOGV(kTag, "Connection from %s", g_peer);
 }
 
 // Called once the header block is complete. Decides whether a body follows.

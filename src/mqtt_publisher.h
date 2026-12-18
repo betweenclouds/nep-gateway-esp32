@@ -11,6 +11,8 @@ namespace mqtt_publisher {
 void begin();
 void loop();
 bool connected();
+// Human readable connection state for the status page.
+const char* stateText();
 
 // Publishes telemetry + raw packet. When the broker is unreachable the
 // latest measurement is kept and sent after the next reconnect.

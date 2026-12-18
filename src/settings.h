@@ -13,8 +13,9 @@ struct Settings {
   char mqttUser[33] = "";
   char mqttPass[65] = "";
   char otaPass[33] = "";   // empty = OTA disabled
-  // Set once the station connected successfully with the stored credentials.
-  // Until then the setup form stays reachable so typos can be corrected.
+  // Set once the station joined the home WiFi and (if configured) the MQTT
+  // broker accepted the login. Until then the setup form stays reachable so
+  // typos can be corrected.
   bool provisioned = false;
 };
 

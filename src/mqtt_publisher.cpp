@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <esp_mac.h>
 #include <math.h>
 
 #include "config.h"
@@ -209,9 +210,9 @@ void tryConnect() {
 }  // namespace
 
 void begin() {
-  uint64_t mac = ESP.getEfuseMac();
-  snprintf(g_clientId, sizeof(g_clientId), "%s%06x", cfg::kMqttClientIdPrefix,
-           static_cast<unsigned>(mac & 0xFFFFFF));
+  uint8_t mac[6] = {0};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(g_clientId, sizeof(g_clientId), "%s%02x%02x%02x", cfg::kMqttClientIdPrefix, mac[3], mac[4], mac[5]);
   const Settings& st = settings::get();
   // PubSubClient keeps the host pointer; settings::get() is static storage.
   g_client.setServer(st.mqttHost, st.mqttPort);
@@ -250,6 +251,24 @@ void loop() {
 }
 
 bool connected() { return g_client.connected(); }
+
+const char* stateText() {
+  if (settings::get().mqttHost[0] == '\0') return "not configured";
+  if (!wifi_manager::staConnected()) return "waiting for WiFi";
+  switch (g_client.state()) {
+    case MQTT_CONNECTION_TIMEOUT: return "connection timeout";
+    case MQTT_CONNECTION_LOST: return "connection lost";
+    case MQTT_CONNECT_FAILED: return "connect failed (broker unreachable?)";
+    case MQTT_DISCONNECTED: return "disconnected";
+    case MQTT_CONNECTED: return "connected";
+    case MQTT_CONNECT_BAD_PROTOCOL: return "bad protocol";
+    case MQTT_CONNECT_BAD_CLIENT_ID: return "bad client id";
+    case MQTT_CONNECT_UNAVAILABLE: return "broker unavailable";
+    case MQTT_CONNECT_BAD_CREDENTIALS: return "bad credentials";
+    case MQTT_CONNECT_UNAUTHORIZED: return "unauthorized (check user/password)";
+    default: return "unknown";
+  }
+}
 
 void publishTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
   g_pendingTelemetry = t;

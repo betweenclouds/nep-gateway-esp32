@@ -115,12 +115,13 @@ Die Einstellungen liegen im NVS-Bereich des Flash und überleben ein normales
 Firmware-Update per `pio run -t upload`.
 
 **Tippfehler-Absicherung:** Das Formular bleibt unter `http://192.168.4.1/config`
-erreichbar, bis sich das Gateway zum ersten Mal erfolgreich im Heim-WLAN
-angemeldet hat. Klappt die Verbindung nicht, einfach wieder mit dem AP
-verbinden und die Daten korrigieren. Nach der ersten erfolgreichen
-Verbindung ist das Formular gesperrt und antwortet mit 404. So braucht es
-kein Admin-Passwort: Wer das Gateway umkonfigurieren will, braucht
-physischen Zugriff auf die BOOT-Taste.
+(und unter der IP im Heim-WLAN) erreichbar, bis das Gateway zum ersten Mal
+erfolgreich im Heim-WLAN **und** beim MQTT-Broker angemeldet war. Ist kein
+Broker eingetragen, genügt das WLAN. Klappt etwas nicht, zeigt die
+Statusseite den Grund (z. B. `unauthorized (check user/password)`) und einen
+Link zum Formular. Nach der ersten erfolgreichen Verbindung ist das Formular
+gesperrt und antwortet mit 404. So braucht es kein Admin-Passwort: Wer das
+Gateway umkonfigurieren will, braucht physischen Zugriff auf die BOOT-Taste.
 
 **Zurücksetzen:** Die Taste **BOOT** gedrückt halten, während das Board
 Strom bekommt (oder RESET drücken), und drei Sekunden halten. Das Log meldet
@@ -227,9 +228,12 @@ täglich auf null gesetzt.
 ## Statusseite
 
 Im Heim-WLAN und im AP ist unter `http://<IP des Gateways>/` eine kleine
-Statusseite erreichbar: Uhrzeit und NTP-Status, WLAN- und MQTT-Status, letzter
-AP-Client, Paketzähler und die letzten Messwerte. Solange das Heim-WLAN noch
-nie erreicht wurde, verlinkt sie auf das Setup-Formular. Die IP steht im seriellen Monitor
+Statusseite erreichbar: Uhrzeit und NTP-Status, WLAN- und MQTT-Status mit
+Klartext-Fehlerursache, letzter AP-Client, Paketzähler, die letzten Messwerte
+und die letzten 40 Log-Zeilen (ohne die HTTP-Header-Dumps, die nur auf dem
+seriellen Monitor erscheinen). Die Seite aktualisiert sich alle 10 Sekunden.
+Solange WLAN oder MQTT noch nie erfolgreich waren, verlinkt sie auf das
+Setup-Formular. Die IP steht im seriellen Monitor
 (`STA got IP ...`) oder in der Geräteliste des Routers.
 
 ## Testen ohne Wechselrichter
@@ -247,9 +251,15 @@ Heim-WLAN als auch aus dem AP des Gateways (dort `192.168.4.1` als IP).
 
 ## Fehlersuche
 
+### Statusseite
+
+Der schnellste Blick: `http://<IP des Gateways>/` zeigt den MQTT-Zustand im
+Klartext und die letzten Log-Zeilen, auch ohne USB-Kabel.
+
 ### Serieller Monitor
 
-`pio device monitor` zeigt mit Zeitstempel alles, was passiert:
+`pio device monitor` zeigt mit Zeitstempel alles, was passiert, inklusive der
+kompletten HTTP-Header jeder Anfrage:
 
 - `SETUP MODE: ...`: Es sind keine Zugangsdaten gespeichert, siehe
   Ersteinrichtung. `Loaded settings from NVS (provisioned: no)` heisst,

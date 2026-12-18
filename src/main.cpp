@@ -145,7 +145,8 @@ void loop() {
 
   wifi_manager::loop();
   if (wifi_manager::takeStaGotIpFlag()) {
-    settings::markProvisioned();
+    // Without a broker the WiFi connection alone proves the settings.
+    if (settings::get().mqttHost[0] == '\0') settings::markProvisioned();
     time_sync::start();
     if (g_otaActive) {
       ArduinoOTA.end();
@@ -156,6 +157,7 @@ void loop() {
   http_gateway::loop();
   mqtt_publisher::loop();
   g_state.mqttConnected = mqtt_publisher::connected();
+  if (g_state.mqttConnected && settings::setupAllowed()) settings::markProvisioned();
   if (g_otaActive) ArduinoOTA.handle();
 
   static uint32_t lastTimeLog = 0;
@@ -168,8 +170,9 @@ void loop() {
   }
   if (millis() - lastTimeLog > 60000UL) {
     lastTimeLog = millis();
-    LOG(kTag, "Heartbeat: %s, STA %s, MQTT %s, time %s, AP clients %d, packets %lu ok / %lu bad, heap %u",
+    LOG(kTag, "Heartbeat: %s, STA %s (%s), MQTT %s, time %s, AP clients %d, packets %lu ok / %lu bad, heap %u",
         settings::configured() ? "running" : "SETUP MODE", wifi_manager::staConnected() ? "up" : "down",
+        WiFi.localIP().toString().c_str(),
         g_state.mqttConnected ? "up" : "down", time_sync::isSynced() ? "synced" : "unsynced",
         WiFi.softAPgetStationNum(), static_cast<unsigned long>(g_state.validPackets),
         static_cast<unsigned long>(g_state.invalidPackets), static_cast<unsigned>(ESP.getFreeHeap()));
