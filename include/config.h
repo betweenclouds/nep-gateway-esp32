@@ -19,6 +19,13 @@ constexpr const char* kDefaultApPass = "nepgateway";
 // to the U.FL connector. The on-board ceramic antenna is used otherwise.
 constexpr bool kUseExternalAntenna = false;
 
+// WiFi transmit power in quarter dBm, shared by AP and station (one radio).
+// Values of wifi_power_t: 80 = 20 dBm (max), 68 = 17 dBm, 60 = 15 dBm,
+// 44 = 11 dBm, 20 = 5 dBm, 8 = 2 dBm. Lower it only to shrink the AP's
+// footprint or if a weak USB supply causes resets; it also weakens the
+// uplink to the router and does nothing for how well the inverter is heard.
+constexpr int kWifiTxPower = 80;
+
 // ---- Station (home WiFi) ----
 constexpr uint32_t kStaReconnectIntervalMs = 30000;
 

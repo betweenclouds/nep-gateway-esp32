@@ -134,9 +134,13 @@ füllt sie aus. Ist dort eine Heim-WLAN-SSID eingetragen, überspringt das
 Gateway den Setup-Modus. Gespeicherte Werte aus dem Formular haben Vorrang.
 `include/secrets.h` steht in `.gitignore`.
 
-Weitere Einstellungen wie AP-IP, Zeitzone, NTP-Server, MQTT-Topics und
-Watchdog-Timeout stehen in `include/config.h`. Die Zeitzone ist auf
-Europe/Zurich (`CET-1CEST,M3.5.0,M10.5.0/3`) voreingestellt.
+Weitere Einstellungen wie AP-IP, Zeitzone, NTP-Server, MQTT-Topics,
+Watchdog-Timeout und WLAN-Sendeleistung (`kWifiTxPower`, Standard 20 dBm)
+stehen in `include/config.h`. Die Zeitzone ist auf Europe/Zurich
+(`CET-1CEST,M3.5.0,M10.5.0/3`) voreingestellt. Die Sendeleistung gilt für AP
+und Station gemeinsam; sie zu senken verkleinert die Reichweite des AP,
+schwächt aber auch die Verbindung zum Router und ändert nichts daran, wie
+gut der Wechselrichter empfangen wird.
 
 ### 5. Updates per OTA
 
@@ -227,9 +231,12 @@ täglich auf null gesetzt.
 
 ## Statusseite
 
-Im Heim-WLAN und im AP ist unter `http://<IP des Gateways>/` eine kleine
+Im Heim-WLAN und im AP ist unter `http://<IP des Gateways>/` (nur http, kein
+https) eine kleine
 Statusseite erreichbar: Uhrzeit und NTP-Status, WLAN- und MQTT-Status mit
-Klartext-Fehlerursache, letzter AP-Client, Paketzähler, die letzten Messwerte
+Klartext-Fehlerursache, die verbundenen AP-Clients mit Signalstärke (RSSI,
+praktisch beim Aufstellen: besser als -70 dBm ist gut, schlechter als -80 dBm
+wird unzuverlässig), letzter AP-Client, Paketzähler, die letzten Messwerte
 und die letzten 40 Log-Zeilen (ohne die HTTP-Header-Dumps, die nur auf dem
 seriellen Monitor erscheinen). Die Seite aktualisiert sich alle 10 Sekunden.
 Solange WLAN oder MQTT noch nie erfolgreich waren, verlinkt sie auf das

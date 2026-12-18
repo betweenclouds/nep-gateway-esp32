@@ -123,6 +123,19 @@ void sendStatusPage() {
   const nep::Telemetry& t = s.last;
   const unsigned long ageS = s.haveTelemetry ? (millis() - s.lastPacketMillis) / 1000UL : 0;
 
+  // Joined stations with their signal strength as seen by the gateway.
+  char clients[160] = "none";
+  wifi_manager::ApClient list[cfg::kApMaxClients];
+  const size_t nClients = wifi_manager::apClients(list, cfg::kApMaxClients);
+  if (nClients > 0) {
+    clients[0] = '\0';
+    for (size_t i = 0; i < nClients; ++i) {
+      char one[48];
+      snprintf(one, sizeof(one), "%s%.17s (%d dBm)", i ? ", " : "", list[i].mac, static_cast<int>(list[i].rssi));
+      strlcat(clients, one, sizeof(clients));
+    }
+  }
+
   int n = snprintf(page, sizeof(page),
       "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"10\">"
       "<title>NEP Gateway</title><style>body{font-family:sans-serif;margin:2em}"
@@ -132,6 +145,7 @@ void sendStatusPage() {
       "<tr><td>Local time</td><td>%s (%s)</td></tr>"
       "<tr><td>STA</td><td>%s, IP %s, RSSI %d dBm</td></tr>"
       "<tr><td>AP</td><td>%s, IP %s, %d client(s)</td></tr>"
+      "<tr><td>AP clients</td><td>%s</td></tr>"
       "<tr><td>Last AP client</td><td>%s / %s</td></tr>"
       "<tr><td>MQTT</td><td>%s (%s)</td></tr>"
       "<tr><td>Packets</td><td>%lu valid, %lu invalid</td></tr>"
@@ -142,7 +156,8 @@ void sendStatusPage() {
       millis() / 1000UL, now, time_sync::isSynced() ? "NTP synced" : "NOT synced",
       wifi_manager::staConnected() ? "connected" : "disconnected", WiFi.localIP().toString().c_str(), WiFi.RSSI(),
       WiFi.softAPSSID().c_str(), WiFi.softAPIP().toString().c_str(), WiFi.softAPgetStationNum(),
-      s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected", mqtt_publisher::stateText(),
+      clients, s.lastClientMac, s.lastClientIp, s.mqttConnected ? "connected" : "disconnected",
+      mqtt_publisher::stateText(),
       static_cast<unsigned long>(s.validPackets), static_cast<unsigned long>(s.invalidPackets), lastTime);
 
   if (s.haveTelemetry && n > 0 && static_cast<size_t>(n) < sizeof(page)) {

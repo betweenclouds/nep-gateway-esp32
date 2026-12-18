@@ -170,11 +170,18 @@ void loop() {
   }
   if (millis() - lastTimeLog > 60000UL) {
     lastTimeLog = millis();
-    LOG(kTag, "Heartbeat: %s, STA %s (%s), MQTT %s, time %s, AP clients %d, packets %lu ok / %lu bad, heap %u",
+    wifi_manager::ApClient clients[cfg::kApMaxClients];
+    const size_t nClients = wifi_manager::apClients(clients, cfg::kApMaxClients);
+    char apInfo[64] = "0";
+    if (nClients > 0) {
+      snprintf(apInfo, sizeof(apInfo), "%u (first %s at %d dBm)", static_cast<unsigned>(nClients), clients[0].mac,
+               clients[0].rssi);
+    }
+    LOG(kTag, "Heartbeat: %s, STA %s (%s, %d dBm), MQTT %s, time %s, AP clients %s, packets %lu ok / %lu bad, heap %u",
         settings::configured() ? "running" : "SETUP MODE", wifi_manager::staConnected() ? "up" : "down",
-        WiFi.localIP().toString().c_str(),
+        WiFi.localIP().toString().c_str(), wifi_manager::staConnected() ? WiFi.RSSI() : 0,
         g_state.mqttConnected ? "up" : "down", time_sync::isSynced() ? "synced" : "unsynced",
-        WiFi.softAPgetStationNum(), static_cast<unsigned long>(g_state.validPackets),
+        apInfo, static_cast<unsigned long>(g_state.validPackets),
         static_cast<unsigned long>(g_state.invalidPackets), static_cast<unsigned>(ESP.getFreeHeap()));
   }
   delay(1);

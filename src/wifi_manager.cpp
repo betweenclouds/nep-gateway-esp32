@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <dhcpserver/dhcpserver.h>
 #include <esp_netif.h>
+#include <esp_wifi.h>
 
 #include "config.h"
 #include "gateway_state.h"
@@ -126,6 +127,11 @@ void begin() {
   LOG(kTag, "AP IP %s, DHCP leases from %s, max %u clients", WiFi.softAPIP().toString().c_str(),
       lease.toString().c_str(), static_cast<unsigned>(cfg::kApMaxClients));
 
+  if (!WiFi.setTxPower(static_cast<wifi_power_t>(cfg::kWifiTxPower))) {
+    LOG(kTag, "setTxPower(%d) failed", cfg::kWifiTxPower);
+  }
+  LOG(kTag, "TX power %.1f dBm", static_cast<int>(WiFi.getTxPower()) / 4.0f);
+
   // --- Station in the home WiFi ---
   if (!settings::configured()) {
     LOG(kTag, "No home WiFi configured: setup mode, open http://%s/ from the AP", ap.toString().c_str());
@@ -146,6 +152,18 @@ void loop() {
 }
 
 IPAddress apIp() { return WiFi.softAPIP(); }
+
+size_t apClients(ApClient* out, size_t max) {
+  wifi_sta_list_t list = {};
+  if (esp_wifi_ap_get_sta_list(&list) != ESP_OK) return 0;
+  size_t n = 0;
+  for (int i = 0; i < list.num && n < max; ++i) {
+    macToStr(list.sta[i].mac, out[n].mac, sizeof(out[n].mac));
+    out[n].rssi = list.sta[i].rssi;
+    ++n;
+  }
+  return n;
+}
 bool staConnected() { return WiFi.status() == WL_CONNECTED; }
 
 bool takeStaGotIpFlag() {
