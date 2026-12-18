@@ -41,21 +41,24 @@ struct SensorDef {
   const char* key;
   const char* stateClass;    // nullptr = none
   const char* const* options;  // enum options or nullptr
+  bool dualOnly;               // only published for dual-input models
 };
 
 const SensorDef kSensors[] = {
-    {"ac_power", "AC Output Power", "power", "W", "ac_power_w", "measurement", nullptr},
-    {"ac_voltage", "AC Grid Voltage", "voltage", "V", "ac_voltage_v", "measurement", nullptr},
-    {"ac_freq", "AC Grid Frequency", "frequency", "Hz", "ac_freq_hz", "measurement", nullptr},
-    {"dc_voltage", "DC PV Voltage", "voltage", "V", "dc_voltage_v", "measurement", nullptr},
-    {"dc_current", "DC PV Current", "current", "A", "dc_current_a", "measurement", nullptr},
-    {"dc_power", "DC PV Power", "power", "W", "dc_power_w", "measurement", nullptr},
-    {"efficiency", "Inverter Efficiency", nullptr, "%", "efficiency_percent", "measurement", nullptr},
-    {"temperature", "DSP Temperature", "temperature", "°C", "temperature_c", "measurement", nullptr},
-    {"daily_energy", "Daily Energy", "energy", "Wh", "daily_energy_wh", "total_increasing", nullptr},
-    {"reactive_power", "Reactive Power", "reactive_power", "var", "reactive_power_var", "measurement", nullptr},
-    {"error_state", "Error State", "enum", nullptr, "error_state", nullptr, nep::kErrorStateOptions},
-    {"operating_mode", "Operating Mode", "enum", nullptr, "operating_mode", nullptr, nep::kOperatingModeOptions},
+    {"ac_power", "AC Output Power", "power", "W", "ac_power_w", "measurement", nullptr, false},
+    {"bus_voltage", "Internal Bus Voltage", "voltage", "V", "bus_voltage_v", "measurement", nullptr, false},
+    {"ac_freq", "AC Grid Frequency", "frequency", "Hz", "ac_freq_hz", "measurement", nullptr, false},
+    {"dc_voltage", "DC PV Voltage", "voltage", "V", "dc_voltage_v", "measurement", nullptr, false},
+    {"dc_current", "DC PV Current", "current", "A", "dc_current_a", "measurement", nullptr, false},
+    {"dc_current_1", "DC Current Input 1", "current", "A", "dc_current_1_a", "measurement", nullptr, true},
+    {"dc_current_2", "DC Current Input 2", "current", "A", "dc_current_2_a", "measurement", nullptr, true},
+    {"dc_power", "DC PV Power", "power", "W", "dc_power_w", "measurement", nullptr, false},
+    {"efficiency", "Inverter Efficiency", nullptr, "%", "efficiency_percent", "measurement", nullptr, false},
+    {"temperature", "DSP Temperature", "temperature", "°C", "temperature_c", "measurement", nullptr, false},
+    {"daily_energy", "Daily Energy", "energy", "Wh", "daily_energy_wh", "total_increasing", nullptr, false},
+    {"reactive_power", "Reactive Power", "reactive_power", "var", "reactive_power_var", "measurement", nullptr, false},
+    {"error_state", "Error State", "enum", nullptr, "error_state", nullptr, nep::kErrorStateOptions, false},
+    {"operating_mode", "Operating Mode", "enum", nullptr, "operating_mode", nullptr, nep::kOperatingModeOptions, false},
 };
 
 double round2(float v) { return static_cast<double>(roundf(v * 100.0f)) / 100.0; }
@@ -93,8 +96,12 @@ void publishDiscovery(const nep::Telemetry& t) {
   snprintf(deviceId, sizeof(deviceId), "nep_bdm_%s", t.serial_hex);
   snprintf(stateTopic, sizeof(stateTopic), "%s%s", cfg::kMqttTelemetryPrefix, t.serial_hex);
 
+  const bool dual = t.model == nep::Model::DualInput;
   size_t ok = 0;
+  size_t wanted = 0;
   for (const SensorDef& s : kSensors) {
+    if (s.dualOnly && !dual) continue;
+    ++wanted;
     JsonDocument doc;
     doc["name"] = s.name;
     doc["state_topic"] = stateTopic;
@@ -119,7 +126,7 @@ void publishDiscovery(const nep::Telemetry& t) {
     snprintf(devName, sizeof(devName), "NEP BDM (%s)", t.serial_hex);
     dev["name"] = devName;
     dev["manufacturer"] = "Northern Electric Power (NEP)";
-    dev["model"] = "BDM";
+    dev["model"] = t.model_name;
     dev["sw_version"] = t.version;
 
     char topic[96];
@@ -133,7 +140,7 @@ void publishDiscovery(const nep::Telemetry& t) {
     if (publishRaw(topic, payload, true)) ++ok;
   }
   LOG(kTag, "Published HA discovery for serial %s (%u/%u sensors)", t.serial_hex, static_cast<unsigned>(ok),
-      static_cast<unsigned>(sizeof(kSensors) / sizeof(kSensors[0])));
+      static_cast<unsigned>(wanted));
   rememberSerial(t.serial);
 }
 
@@ -142,10 +149,14 @@ void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
 
   JsonDocument doc;
   doc["ac_power_w"] = round2(t.ac_power_w);
-  doc["ac_voltage_v"] = round2(t.ac_voltage_v);
+  doc["bus_voltage_v"] = round2(t.bus_voltage_v);
   doc["ac_freq_hz"] = round2(t.ac_freq_hz);
   doc["dc_voltage_v"] = round2(t.dc_voltage_v);
   doc["dc_current_a"] = round2(t.dc_current_a);
+  if (t.model == nep::Model::DualInput) {
+    doc["dc_current_1_a"] = round2(t.dc_current_ch1_a);
+    doc["dc_current_2_a"] = round2(t.dc_current_ch2_a);
+  }
   doc["dc_power_w"] = round2(t.dc_power_w);
   doc["efficiency_percent"] = round2(t.efficiency_percent);
   doc["temperature_c"] = round2(t.temperature_c);
@@ -155,8 +166,10 @@ void sendTelemetry(const nep::Telemetry& t, const uint8_t* raw, size_t rawLen) {
   doc["error_state"] = t.error_state;
   doc["operating_mode"] = t.operating_mode;
   doc["version"] = t.version;
+  doc["model"] = t.model_name;
+  doc["gateway_id"] = t.gateway_id_hex;
 
-  char payload[512];
+  char payload[640];
   serializeJson(doc, payload, sizeof(payload));
   char topic[48];
   snprintf(topic, sizeof(topic), "%s%s", cfg::kMqttTelemetryPrefix, t.serial_hex);

@@ -32,7 +32,7 @@ bool g_otaActive = false;
 // Handles the body of POST /i.php. Returns true for a valid packet.
 bool onPacket(const uint8_t* body, size_t len) {
   nep::Telemetry t;
-  const nep::ParseError err = nep::parse(body, len, t);
+  const nep::ParseError err = nep::parse(body, len, t, cfg::kInverterModel);
   if (err != nep::ParseError::None) {
     ++g_state.invalidPackets;
     LOG(kTag, "Invalid packet (%u bytes): %s", static_cast<unsigned>(len), nep::parseErrorName(err));
@@ -47,11 +47,11 @@ bool onPacket(const uint8_t* body, size_t len) {
   g_state.lastPacketMillis = millis();
   bytesToHex(body, len, g_state.lastRawHex, sizeof(g_state.lastRawHex));
 
-  LOG(kTag, "Serial %s: %.2f W AC, %.2f V, %.2f Hz, DC %.2f V / %.2f A (%.2f W), eff %.1f %%, %.2f C, "
+  LOG(kTag, "Serial %s (%s): %.2f W AC, bus %.1f V, %.2f Hz, DC %.2f V / %.2f A (%.1f + %.1f A), %.2f C, "
             "%.1f Wh today, %.2f var, %s / %s / %s, fw %s",
-      t.serial_hex, t.ac_power_w, t.ac_voltage_v, t.ac_freq_hz, t.dc_voltage_v, t.dc_current_a, t.dc_power_w,
-      t.efficiency_percent, t.temperature_c, t.daily_energy_wh, t.reactive_power_var, t.status, t.error_state,
-      t.operating_mode, t.version);
+      t.serial_hex, t.model_name, t.ac_power_w, t.bus_voltage_v, t.ac_freq_hz, t.dc_voltage_v, t.dc_current_a,
+      t.dc_current_ch1_a, t.dc_current_ch2_a, t.temperature_c, t.daily_energy_wh, t.reactive_power_var, t.status,
+      t.error_state, t.operating_mode, t.version);
 
   mqtt_publisher::publishTelemetry(t, body, len);
   return true;

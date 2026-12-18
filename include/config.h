@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "NepProtocol.h"
+
 // Set by tools/version_flags.py via platformio.ini; fallbacks for other builds.
 #ifndef FIRMWARE_VERSION
 #define FIRMWARE_VERSION "unknown"
@@ -50,6 +52,10 @@ constexpr const char* kHttpConfigPath = "/config";
 // When NTP has not synced yet: true = still answer 200 with the (wrong)
 // RTC time and log a warning, false = answer 503 so the inverter retries.
 constexpr bool kReplyWhenTimeUnsynced = true;
+// Inverter model family for decoding. Auto reads it from the packet
+// (gateway-id bytes): BDM-400 sends ff*8, BDM-600/800 send 00000f0f0f0f0000.
+// Force SingleInput or DualInput if a model sends an unknown pattern.
+constexpr nep::Model kInverterModel = nep::Model::Auto;
 
 // ---- Time ----
 constexpr const char* kTimezone = "CET-1CEST,M3.5.0,M10.5.0/3";  // Europe/Zurich

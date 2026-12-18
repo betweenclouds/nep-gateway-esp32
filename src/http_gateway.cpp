@@ -186,11 +186,12 @@ void sendStatusPage() {
   if (s.haveTelemetry && n > 0 && static_cast<size_t>(n) < sizeof(page)) {
     n += snprintf(page + n, sizeof(page) - n,
         "<h2>Inverter %s (last packet %s ago)</h2><table>"
+        "<tr><td>Model</td><td>%s (gateway id %s)</td></tr>"
         "<tr><td>AC power</td><td>%.2f W</td></tr>"
-        "<tr><td>AC voltage</td><td>%.2f V</td></tr>"
+        "<tr><td>Internal bus voltage</td><td>%.2f V (not the grid voltage)</td></tr>"
         "<tr><td>AC frequency</td><td>%.2f Hz</td></tr>"
-        "<tr><td>DC voltage</td><td>%.2f V</td></tr>"
-        "<tr><td>DC current</td><td>%.2f A</td></tr>"
+        "<tr><td>DC voltage (derived)</td><td>%.2f V</td></tr>"
+        "<tr><td>DC current</td><td>%.2f A (input 1: %.1f A, input 2: %.1f A)</td></tr>"
         "<tr><td>DC power</td><td>%.2f W</td></tr>"
         "<tr><td>Efficiency</td><td>%.2f %%</td></tr>"
         "<tr><td>Temperature</td><td>%.2f &deg;C</td></tr>"
@@ -200,8 +201,8 @@ void sendStatusPage() {
         "<tr><td>Operating mode</td><td>%s</td></tr>"
         "<tr><td>Version</td><td>%s (raw 0x%04x, flags 0x%04x)</td></tr>"
         "<tr><td>Raw</td><td><code>%s</code></td></tr></table>",
-        t.serial_hex, age, t.ac_power_w, t.ac_voltage_v, t.ac_freq_hz, t.dc_voltage_v, t.dc_current_a,
-        t.dc_power_w, t.efficiency_percent, t.temperature_c, t.daily_energy_wh, t.reactive_power_var,
+        t.serial_hex, age, t.model_name, t.gateway_id_hex, t.ac_power_w, t.bus_voltage_v, t.ac_freq_hz,
+        t.dc_voltage_v, t.dc_current_a, t.dc_current_ch1_a, t.dc_current_ch2_a, t.dc_power_w, t.efficiency_percent, t.temperature_c, t.daily_energy_wh, t.reactive_power_var,
         t.status, t.error_state, t.operating_mode, t.version, t.version_raw, t.flags, s.lastRawHex);
   }
   if (n > 0 && static_cast<size_t>(n) < sizeof(page)) {

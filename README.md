@@ -1,7 +1,7 @@
 # NEP-Wechselrichter-Gateway auf dem Seeed XIAO ESP32-C6
 
 Firmware für den **Seeed Studio XIAO ESP32-C6**, die einen NEP-Mikrowechselrichter
-(BDM-400 / BDM-600 und umgelabelte Varianten) **komplett lokal** ausliest, ohne
+(BDM-400, BDM-600, BDM-800 und umgelabelte Varianten) **komplett lokal** ausliest, ohne
 Cloud und ohne Internetzugang für den Wechselrichter.
 
 Der Wechselrichter will seine Daten an `www.nepviewer.net` schicken. Das Gateway
@@ -294,11 +294,16 @@ Messwert nach dem Reconnect nach.
 Beispiel-Telemetrie:
 
 ```json
-{"ac_power_w":223.89,"ac_voltage_v":233.2,"ac_freq_hz":49.99,"dc_voltage_v":54.24,
- "dc_current_a":4.3,"dc_power_w":233.22,"efficiency_percent":96,"temperature_c":53.27,
- "daily_energy_wh":1349.6,"reactive_power_var":119.63,"status":"OK","error_state":"OK",
- "operating_mode":"Generating","version":"337.98"}
+{"ac_power_w":125.43,"bus_voltage_v":349.14,"ac_freq_hz":49.66,"dc_voltage_v":31.87,
+ "dc_current_a":4.1,"dc_current_1_a":2.2,"dc_current_2_a":1.9,"dc_power_w":130.65,
+ "efficiency_percent":96,"temperature_c":29.28,"daily_energy_wh":31.39,
+ "reactive_power_var":-40.94,"status":"OK","error_state":"OK","operating_mode":"Generating",
+ "version":"353.33","model":"BDM-600/800 (dual input)","gateway_id":"00000f0f0f0f0000"}
 ```
+
+Die Schlüssel `dc_current_1_a` und `dc_current_2_a` gibt es nur bei Modellen
+mit zwei DC-Eingängen (BDM-600/800). Was die einzelnen Werte bedeuten und wie
+verlässlich sie sind, steht im Abschnitt [Paketformat](#paketformat).
 
 Der Tagesertrag (`daily_energy_wh`) ist als `total_increasing` deklariert und
 eignet sich direkt für das Energie-Dashboard; er wird vom Wechselrichter
@@ -323,6 +328,7 @@ Setup-Formular. Die IP steht im seriellen Monitor
 ```sh
 python3 tools/send_test_packet.py <IP des Gateways>              # Testvektor 1
 python3 tools/send_test_packet.py <IP des Gateways> --vector 2
+python3 tools/send_test_packet.py <IP des Gateways> --vector 3     # BDM-600 (zwei Eingänge)
 python3 tools/send_test_packet.py <IP des Gateways> --corrupt    # erwartet HTTP 400
 python3 tools/send_test_packet.py <IP des Gateways> --hex 7926...
 ```
@@ -386,7 +392,9 @@ wieder abspielen oder mit dem Parser in `lib/NepProtocol` untersuchen.
 
 | Symptom | Ursache / Abhilfe |
 |---|---|
-| Wechselrichter verbindet sich, schickt aber nichts | `nslookup www.nepviewer.net` im AP prüfen, muss `192.168.4.1` liefern |
+| Wechselrichter verbindet sich, schickt aber nichts | Nach dem Einstecken von AC bis zu 20 Minuten warten, danach kommt alle 5 Minuten ein Paket. Sonst `nslookup www.nepviewer.net` im AP prüfen, muss `192.168.4.1` liefern |
+| `Invalid packet ... bad sync marker` o. ä. | Unbekanntes Modell oder abweichende Firmware. Rohdaten aus dem Log bzw. `nep/raw/invalid` als Issue melden |
+| Werte unplausibel (z. B. 500 A DC-Strom) | Modell wurde falsch erkannt. `kInverterModel` in `config.h` auf `SingleInput` oder `DualInput` festlegen |
 | Kein `STA got IP` | SSID/Passwort des Heim-WLANs prüfen, nur 2.4 GHz wird unterstützt. Solange es nie geklappt hat, ist das Formular unter `192.168.4.1/config` noch offen |
 | Setup-Seite liefert 404 | Gateway ist bereits eingerichtet. BOOT im Betrieb 3 s halten setzt zurück |
 | Gerät erscheint nicht in HA | MQTT-Integration und Discovery aktiv? Topic `homeassistant/sensor/nep_#` abonnieren |
@@ -396,9 +404,53 @@ wieder abspielen oder mit dem Parser in `lib/NepProtocol` untersuchen.
 ## Paketformat
 
 Das 45-Byte-Paket und alle abgeleiteten Werte sind in `lib/NepProtocol/NepProtocol.cpp`
-dokumentiert und in `test/test_native/test_parser.cpp` mit zwei Referenzpaketen
-abgesichert. Alle konstanten Felder sowie Summen- und XOR-Prüfsumme werden
-geprüft; bei Abweichung gilt das Paket als ungültig.
+dokumentiert und in `test/test_native/test_parser.cpp` mit Referenzpaketen
+abgesichert (zwei vom BDM-400, ein echtes vom BDM-600, eines vom BDM-800).
+Signatur, Längen, Sync-Marker sowie Summen- und XOR-Prüfsumme werden geprüft;
+bei Abweichung gilt das Paket als ungültig.
+
+### Modelle
+
+Der Rahmen ist bei allen Modellen gleich, die Skalierung nicht. Das Gateway
+erkennt das Modell an den acht Bytes „Gateway-ID“ (Offset 5–12):
+
+| Gateway-ID | Modell | Leistung | DC-Strom | Tagesertrag |
+|---|---|---|---|---|
+| `ffffffffffffffff` | BDM-400 (ein Eingang) | Rohwert / 100 | u16 BE / 10 | Rohwert / 5 |
+| `00000f0f0f0f0000` | BDM-600 / BDM-800 (zwei Eingänge) | Rohwert / 78.54 (25·π) | je ein Byte pro Eingang, / 10 | Rohwert × 0.2308 |
+
+Die BDM-400-Skalierung stammt von [Nic0w/nep-local-gw](https://github.com/Nic0w/nep-local-gw).
+Die Skalierung für zwei Eingänge wurde im Fork
+[cronnelly/nep-local-gw](https://github.com/cronnelly/nep-local-gw) an einem
+BDM-800 gegen einen Referenzzähler (Shelly) kalibriert; der BDM-600-Bridge
+[BlinxFox/nep-gw](https://github.com/BlinxFox/nep-gw) verwendet mit / 78.6
+denselben Leistungsfaktor. Für den BDM-600 ist die Kalibrierung also plausibel,
+aber nicht mit einem eigenen Zähler bestätigt. Wer einen Zähler an der
+Steckdose hat, kann `ac_power_w` damit vergleichen. Mit `kInverterModel` in
+`config.h` lässt sich die Erkennung übersteuern.
+
+Der Zustands-Byte-Wert `0x05` bedeutet beim BDM-600/800 „Generating“, beim
+BDM-400 „Active Standby“.
+
+### Was die Werte bedeuten
+
+- **AC-Leistung, Frequenz, Temperatur, Tagesertrag**: direkt aus dem Paket,
+  mit obiger Skalierung.
+- **Interne Busspannung** (`bus_voltage_v`): Offset 27–28 / 25.6. In älteren
+  Projekten als „AC-Netzspannung“ bezeichnet, das stimmt aber nur zufällig in
+  einem schmalen Leistungsbereich des BDM-400. Beim BDM-600 am 230-V-Netz liegt
+  der Wert um 350 V, das ist der DC-Zwischenkreis des Wechselrichters. Die
+  echte Netzspannung steht nicht im Paket.
+- **DC-Strom**: beim BDM-600/800 pro Eingang ein Byte in 0.1 A, dazu die Summe.
+- **DC-Spannung, DC-Leistung, Wirkungsgrad**: nicht im Paket enthalten,
+  sondern aus AC-Leistung und DC-Strom mit angenommenen 96 % Wirkungsgrad
+  zurückgerechnet (Formel von Nic0w für den BDM-400). Beim BDM-600/800 sind
+  diese drei Werte entsprechend nur Schätzwerte.
+- **Blindleistung** (`reactive_power_var`): Offset 41–42 als i16 / 100. Mehrere
+  Projekte bezweifeln, dass es wirklich Blindleistung ist (negative Werte bei
+  offenem Relais). Nur als Diagnosewert betrachten.
+- **Gateway-ID und Modell** werden im JSON mitgeliefert, damit sich abweichende
+  Geräte erkennen lassen.
 
 ## Lizenz
 

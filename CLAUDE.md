@@ -2,7 +2,7 @@
 
 ## Ziel
 
-Firmware für einen **Seeed XIAO ESP32-C6** (PlatformIO, Arduino-Framework), die einen NEP-Mikrowechselrichter (BDM-400/600 und umgelabelte Varianten) **komplett lokal** ausliest:
+Firmware für einen **Seeed XIAO ESP32-C6** (PlatformIO, Arduino-Framework), die einen NEP-Mikrowechselrichter (BDM-400, BDM-600, BDM-800 und umgelabelte Varianten) **komplett lokal** ausliest:
 
 1. Der ESP32 öffnet einen **eigenen WLAN-Access-Point**, mit dem sich der Wechselrichter verbindet.
 2. Ein **DNS-Server** auf dem ESP32 beantwortet `www.nepviewer.net` (und jede andere Anfrage) mit der AP-IP des ESP32.
@@ -61,24 +61,24 @@ README.md
 | 0 | 1 | u8 | konstant `0x79` | Startsignatur |
 | 1–2 | 2 | u16 LE | konstant `0x0026` (38) | Länge |
 | 3–4 | 2 | Bytes | konstant `0x40 0x14` | Kommando |
-| 5–12 | 8 | Bytes | konstant `0xFF` ×8 | Gateway-ID (Padding) |
+| 5–12 | 8 | Bytes | modellabhängig | Gateway-ID: `0xFF` ×8 beim BDM-400, `00 00 0f 0f 0f 0f 00 00` beim BDM-600/800. Nicht prüfen, sondern zur Modellerkennung nutzen |
 | 13–14 | 2 | u16 LE | konstant `0x001C` (28) | Länge Datenteil |
-| 15–18 | 4 | Bytes | konstant `0xC3` ×4 | Sync-Marker |
+| 15–18 | 4 | Bytes | `0xC3` ×4, nach einem Reset auch `0xFF` ×4 | Sync-Marker |
 | 19–22 | 4 | u32 LE | – | Seriennummer (als `%08x` darstellen) |
 | 23–24 | 2 | u16 LE | – | Statuscode |
-| 25–26 | 2 | u16 LE | / 100.0 → W | AC-Wirkleistung |
-| 27–28 | 2 | u16 LE | / 25.6 → V | AC-Netzspannung |
+| 25–26 | 2 | u16 LE | BDM-400: / 100.0 → W; BDM-600/800: / (25·π) = / 78.54 → W | AC-Wirkleistung |
+| 27–28 | 2 | u16 LE | / 25.6 → V | Interne Busspannung (`bus_voltage_v`), **nicht** die Netzspannung; beim BDM-600 am 230-V-Netz etwa 350 V |
 | 29–30 | 2 | u16 LE | – | Betriebsflags |
-| 31–32 | 2 | **u16 BE** | / 10.0 → A | DC-Strom |
+| 31–32 | 2 | BDM-400: **u16 BE** / 10.0 → A; BDM-600/800: je ein Byte pro Eingang, / 10.0 → A | DC-Strom (bei zwei Eingängen Summe plus Einzelwerte) |
 | 33–34 | 2 | u16 LE | / 256.0 → Hz | Netzfrequenz |
 | 35–36 | 2 | u16 LE | / 100.0 → °C | Temperatur |
-| 37–38 | 2 | u16 LE | / 5.0 → Wh | Tagesertrag |
+| 37–38 | 2 | u16 LE | BDM-400: / 5.0 → Wh; BDM-600/800: × 0.2308 → Wh | Tagesertrag |
 | 39–40 | 2 | u16 LE | – | Version/Zustand (`version_raw`) |
 | 41–42 | 2 | **i16 LE** | / 100.0 → VAR | Blindleistung (vorzeichenbehaftet) |
 | 43 | 1 | u8 | – | Summen-Prüfsumme: Summe Bytes 1..42 mod 256 |
 | 44 | 1 | u8 | – | XOR-Prüfsumme: XOR Bytes 1..42 |
 
-Alle konstanten Felder und beide Prüfsummen prüfen. Bei Abweichung gilt das Paket als ungültig.
+Signatur, Längen, Kommando, Sync-Marker und beide Prüfsummen prüfen. Bei Abweichung gilt das Paket als ungültig. Die Gateway-ID wird nicht geprüft, sondern bestimmt das Modell (`nep::Model`, Auto-Erkennung, Override über `cfg::kInverterModel`). Die Skalierung für BDM-600/800 stammt aus der Kalibrierung des Forks https://github.com/cronnelly/nep-local-gw (BDM-800 gegen Referenzzähler) und deckt sich mit BlinxFox/nep-gw (MMI-600, / 78.6).
 
 ### Abgeleitete Werte
 
@@ -87,19 +87,25 @@ Alle konstanten Felder und beide Prüfsummen prüfen. Bei Abweichung gilt das Pa
 - `efficiency_percent` = `ac_power_w / dc_power_w * 100`, maximal 100. Bei `dc_power_w <= 0` ist der Wert 0
 - `version` = `"%u.%02u"` aus `version_raw / 100` und `version_raw % 100`
 - `error_state` aus dem Statuscode: `0x0000` → `"OK"`, `0x0020` → `"Grid Loss / Islanding"`, `0x0004` → `"Anti-Islanding Reconnection Sync Timer"`, sonst `"Unknown Error"`
-- `operating_mode` aus `version_raw & 0xFF`: `0x01` → `"Deep Sleep"`, `0x04` → `"Awake Standby"`, `0x05` → `"Active Standby"`, `0x06` → `"Generating"`, sonst `"Unknown State"`
+- `operating_mode` aus `version_raw & 0xFF`: `0x01` → `"Deep Sleep"`, `0x04` → `"Awake Standby"`, `0x05` → `"Active Standby"` (BDM-400) bzw. `"Generating"` (BDM-600/800), `0x06` → `"Generating"`, sonst `"Unknown State"`
 - `status`: `"OK"` bei Statuscode 0, sonst `"Error"`
 
 ### Testvektoren (müssen als Unity-Tests in `env:native` laufen)
 
 ```
 7926004014ffffffffffffffff1c00c3c3c3c3785634120000755752172010002bfe31cf145c1a0684bb2e395f
-  serial = 0x12345678, ac_power_w = 223.89, ac_voltage_v = 233.203125,
+  serial = 0x12345678, ac_power_w = 223.89, bus_voltage_v = 233.203125,
   ac_freq_hz = 49.9921875, temp_c = 53.27, daily_energy_wh = 1349.6
 
 7926004014ffffffffffffffff1c00c3c3c3c3785634120000443552183010001af8312f136a21068402026f5b
   serial = 0x12345678, ac_power_w = 136.36, dc_current_a = 2.6,
   reactive_power_var = 5.14, temp_c = 49.11, daily_energy_wh = 1710.8
+
+792600401400000f0f0f0f00001c00c3c3c3c37856341200007b26ea2200101613aa31700b8800058a02f037f3
+  (echter BDM-600, Seriennummer anonymisiert) model = DualInput,
+  ac_power_w = 125.43, bus_voltage_v = 349.14, dc_current_ch1_a = 2.2,
+  dc_current_ch2_a = 1.9, dc_current_a = 4.1, daily_energy_wh = 31.39,
+  operating_mode = "Generating"
 ```
 
 Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
@@ -143,21 +149,23 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 - Client-ID `nep-gw-<chip-id>`
 - **Availability**: LWT auf `nep/gateway/status` mit `offline` (retained), nach dem Connect `online` (retained)
 - **Telemetrie**: JSON auf `nep/telemetry/<serial>` (nicht retained) mit diesen Schlüsseln, auf 2 Nachkommastellen gerundet:
-  `ac_power_w, ac_voltage_v, ac_freq_hz, dc_voltage_v, dc_current_a, dc_power_w, efficiency_percent, temperature_c, daily_energy_wh, reactive_power_var, status, error_state, operating_mode, version`
+  `ac_power_w, bus_voltage_v, ac_freq_hz, dc_voltage_v, dc_current_a, dc_power_w, efficiency_percent, temperature_c, daily_energy_wh, reactive_power_var, status, error_state, operating_mode, version, model, gateway_id`; bei zwei DC-Eingängen zusätzlich `dc_current_1_a, dc_current_2_a`
 - **Debug**: Rohpaket als Hex auf `nep/raw/<serial>`, bei ungültigen Paketen auf `nep/raw/invalid`
 - **Discovery** (retained) auf `homeassistant/sensor/nep_<serial>/<id>/config`:
   - Senden beim ersten gültigen Paket einer Seriennummer, nach jedem MQTT-Reconnect und wenn auf `homeassistant/status` die Nachricht `online` kommt (abonnieren)
-  - `device`: `identifiers: ["nep_bdm_<serial>"]`, `name: "NEP BDM (<serial>)"`, `manufacturer: "Northern Electric Power (NEP)"`, `model: "BDM"`, `sw_version: <version>`
+  - `device`: `identifiers: ["nep_bdm_<serial>"]`, `name: "NEP BDM (<serial>)"`, `manufacturer: "Northern Electric Power (NEP)"`, `model: <erkanntes Modell, z. B. "BDM-600/800 (dual input)">`, `sw_version: <version>`
   - Jeder Sensor bekommt `state_topic`, `value_template: "{{ value_json.<key> }}"`, `unique_id: "nep_<serial>_<id>"`, `availability_topic: "nep/gateway/status"` und den `device`-Block
   - Sensoren (id, Name, device_class, Einheit, JSON-Key, state_class):
 
 | id | Name | device_class | Einheit | Key | state_class |
 |---|---|---|---|---|---|
 | ac_power | AC Output Power | power | W | ac_power_w | measurement |
-| ac_voltage | AC Grid Voltage | voltage | V | ac_voltage_v | measurement |
+| bus_voltage | Internal Bus Voltage | voltage | V | bus_voltage_v | measurement |
 | ac_freq | AC Grid Frequency | frequency | Hz | ac_freq_hz | measurement |
 | dc_voltage | DC PV Voltage | voltage | V | dc_voltage_v | measurement |
 | dc_current | DC PV Current | current | A | dc_current_a | measurement |
+| dc_current_1 | DC Current Input 1 | current | A | dc_current_1_a | measurement (nur bei zwei Eingängen) |
+| dc_current_2 | DC Current Input 2 | current | A | dc_current_2_a | measurement (nur bei zwei Eingängen) |
 | dc_power | DC PV Power | power | W | dc_power_w | measurement |
 | efficiency | Inverter Efficiency | – | % | efficiency_percent | measurement |
 | temperature | DSP Temperature | temperature | °C | temperature_c | measurement |

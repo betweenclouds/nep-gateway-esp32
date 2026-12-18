@@ -17,6 +17,8 @@ import sys
 VECTORS = {
     1: "7926004014ffffffffffffffff1c00c3c3c3c3785634120000755752172010002bfe31cf145c1a0684bb2e395f",
     2: "7926004014ffffffffffffffff1c00c3c3c3c3785634120000443552183010001af8312f136a21068402026f5b",
+    # BDM-600 (dual input): gateway id 00000f0f0f0f0000, 125.4 W, 2.2 A + 1.9 A
+    3: "792600401400000f0f0f0f00001c00c3c3c3c37856341200007b26ea2200101613aa31700b8800058a02f037f3",
 }
 
 
@@ -24,7 +26,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("host", help="IP address or hostname of the gateway")
     parser.add_argument("--port", type=int, default=80)
-    parser.add_argument("--vector", type=int, choices=sorted(VECTORS), default=1, help="built-in test vector")
+    parser.add_argument("--vector", type=int, choices=sorted(VECTORS), default=1, help="built-in test vector (1, 2: BDM-400; 3: BDM-600)")
     parser.add_argument("--hex", help="send this hex string instead of a built-in vector")
     parser.add_argument("--corrupt", action="store_true", help="flip one payload bit to provoke a 400")
     parser.add_argument("--timeout", type=float, default=5.0)
