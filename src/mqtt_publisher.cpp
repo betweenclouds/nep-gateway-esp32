@@ -38,7 +38,7 @@ bool g_pending = false;
 // it once a few seconds later.
 unsigned long g_resendAtMillis = 0;
 constexpr unsigned long kResendAfterDiscoveryMs = 5000;
-constexpr unsigned long kResendMaxAgeMs = 15UL * 60UL * 1000UL;  // don't resend stale values
+constexpr unsigned long kResendMaxAgeMs = 6UL * 60UL * 1000UL;  // one packet interval (5 min) plus margin
 
 void scheduleResend() {
   if (!g_state.haveTelemetry || millis() - g_state.lastPacketMillis > kResendMaxAgeMs) return;
