@@ -162,34 +162,50 @@ damit es dem Wechselrichter die Uhrzeit liefern kann.
 - Gateway läuft, Statusseite erreichbar, `AP started` im Log.
 - SSID und Passwort des Gateway-AP bereithalten (Abschnitt *Access point* im
   Setup-Formular, Vorgabe `nep-gateway-xxxxxx`).
-- Handy mit der NEP-App (NEPViewer bzw. „Micro Inverter Setup“) oder einfach
-  mit WLAN und Browser.
+- Handy oder Laptop mit WLAN und Browser, alternativ die NEPViewer-App.
+- Die *AP Number* vom Typenschild des Wechselrichters (acht Zeichen unter dem
+  Barcode), sie ist Teil des Hotspot-Namens.
 - Tageslicht: Der Wechselrichter wird nur von den PV-Modulen versorgt. Ohne
   Sonne ist er stromlos und lässt sich nicht konfigurieren.
 
 ### Ablauf beim BDM-600
 
-Der WLAN-Konfigurationsmodus des BDM-600 ist nur nach einem Neustart am
-DC-Eingang aktiv, deshalb in dieser Reihenfolge:
+Laut NEP-Handbuch („BDM-600WiFi Installation User Manual“, Abschnitt
+*Monitoring Configuration*) ist der Konfigurationsmodus des Wechselrichters
+genau dann aktiv, wenn **DC anliegt und AC getrennt ist**. Wurde AC
+versehentlich angeschlossen, müssen AC und DC getrennt werden, damit der
+Wechselrichter seinen Zustand vergisst. Daraus ergibt sich diese
+Reihenfolge:
 
 1. **AC aus**: Netzstecker des Wechselrichters ziehen bzw. die Sicherung
-   ausschalten.
-2. **DC aus**: Die MC4-Stecker der PV-Module abziehen (oder den DC-Trenner
-   öffnen, falls vorhanden). Kurz warten, bis die LED erloschen ist.
-3. **DC ein**: PV-Module wieder anstecken. Der Wechselrichter startet, hat
-   aber kein Netz und bleibt im Standby. Jetzt öffnet er für einige Minuten
-   seinen eigenen WLAN-Hotspot, dessen Name mit `MI-` und der Seriennummer
-   beginnt.
-4. **Verbinden**: Mit dem Handy mit diesem Hotspot verbinden.
-   - Mit der NEP-App: Wechselrichter auswählen, als Zielnetz die SSID des
-     Gateways und das AP-Passwort eintragen, speichern.
-   - Ohne App: Im Browser `http://10.10.100.254/` öffnen, Login `admin` /
-     `admin`, unter den WLAN-Einstellungen die SSID des Gateways und das
-     AP-Passwort eintragen, DHCP eingeschaltet lassen, speichern und den
-     Neustart des WLAN-Moduls bestätigen.
-5. **AC ein**: Netzstecker wieder einstecken bzw. Sicherung einschalten. Der
-   Wechselrichter synchronisiert sich mit dem Netz, geht nach der
-   Wartezeit in den Betrieb und verbindet sich mit dem Gateway-AP.
+   ausschalten. Immer zuerst AC, dann erst DC.
+2. **DC aus**: Die MC4-Stecker der PV-Module abziehen. Nie unter Last
+   trennen; das Modul vorher abdecken hilft. Kurz warten, bis die LED
+   erloschen ist.
+3. **DC ein**: PV-Module wieder anstecken. Die LED blinkt grün im
+   Zwei-Sekunden-Takt (Standby). Der Wechselrichter öffnet jetzt seinen
+   eigenen WLAN-Hotspot `MI-xxxxxxxx`. Die acht Zeichen sind die
+   *AP Number*, sie steht unter dem Barcode auf dem Typenschild. Das
+   Hotspot-Passwort ist `12345678`. Der Hotspot bleibt, solange DC anliegt
+   und AC getrennt ist.
+4. **Verbinden**: Mit Handy oder Laptop mit dem Hotspot `MI-xxxxxxxx`
+   verbinden. Zwei Wege:
+   - **Browser** (laut Handbuch): `http://10.10.100.254/` öffnen, über
+     *Search* die SSID des Gateways wählen oder SSID und AP-Passwort von Hand
+     eintragen, jeweils mit OK bestätigen. Nur 2.4 GHz wird unterstützt, der
+     Gateway-AP erfüllt das.
+   - **NEPViewer-App** (laut NEP-Tech-Note „Configuring BDM WiFi“): In der
+     App *WiFi Configuration* wählen, SSID und Passwort des Gateway-AP
+     eintragen, dann das Handy mit dem Hotspot `MI-xxxxxxxx` verbinden, zur
+     App zurückkehren und warten, bis der Wechselrichter die Konfiguration
+     übernommen und neu gestartet hat. Die Prüfschritte der App am Ende
+     (Verbindung zur Cloud) schlagen beim lokalen Gateway fehl, das ist
+     erwartbar und kann übersprungen werden.
+5. **AC ein**: Netzstecker wieder einstecken bzw. Sicherung einschalten. Laut
+   Handbuch ist das WLAN danach verbunden; die LED wechselt in den
+   Ein-Sekunden-Takt, sobald der Wechselrichter einspeist. NEP gibt an, dass
+   die Datenübertragung erst nach etwa 20 Minuten beginnt. Der erste
+   `POST /i.php` am Gateway kann also entsprechend auf sich warten lassen.
 
 ### Erfolgskontrolle
 
@@ -204,10 +220,10 @@ Auf der Statusseite oder im seriellen Monitor:
 - `Serial xxxxxxxx: ... W AC` und `Published HA discovery`: Die Werte sind in
   Home Assistant.
 
-Erscheint kein Client im AP: Reihenfolge wiederholen und prüfen, ob im
-Wechselrichter wirklich die SSID des Gateways steht und das Passwort stimmt.
-Der Hotspot `MI-...` verschwindet, sobald der Wechselrichter mit einem WLAN
-verbunden ist, oder nach einigen Minuten ohne Konfiguration.
+Erscheint kein Client im AP: Reihenfolge wiederholen (AC aus, DC aus, DC
+ein) und prüfen, ob im Wechselrichter wirklich die SSID des Gateways steht
+und das Passwort stimmt. Der Hotspot `MI-...` ist nur bei getrenntem AC
+aktiv.
 
 Nachts ist der Wechselrichter stromlos und verschwindet aus dem AP. Das ist
 normal, am Morgen verbindet er sich von selbst wieder.
