@@ -187,8 +187,8 @@ void publishDiscovery(const nep::Telemetry& t) {
 }
 
 // offline = the inverter has been silent: live values become 0, values that
-// have no meaningful "zero" (voltages, frequency, temperature) become null,
-// which HA shows as unknown. The daily energy keeps its last value so the
+// have no meaningful "zero" (voltages, frequency, temperature, operating
+// mode) become null, which HA shows as unknown. The daily energy keeps its last value so the
 // day's total stays visible and total_increasing statistics are not reset.
 void publishJson(const nep::Telemetry& t, bool offline) {
   JsonDocument doc;
@@ -210,7 +210,7 @@ void publishJson(const nep::Telemetry& t, bool offline) {
     doc["reactive_power_var"] = 0;
     doc["status"] = t.status;
     doc["error_state"] = t.error_state;
-    doc["operating_mode"] = "Offline";
+    doc["operating_mode"] = nullptr;  // unknown in HA, greys out the tile like the temperature
   } else {
     doc["ac_power_w"] = round2(t.ac_power_w);
     doc["bus_voltage_v"] = round2(t.bus_voltage_v);

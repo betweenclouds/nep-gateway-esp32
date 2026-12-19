@@ -150,7 +150,7 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
 - **Availability**: LWT auf `nep/gateway/status` mit `offline` (retained), nach dem Connect `online` (retained)
 - **Telemetrie**: JSON auf `nep/telemetry/<serial>` (nicht retained) mit diesen Schlüsseln, auf 2 Nachkommastellen gerundet:
   `online, ac_power_w, bus_voltage_v, ac_freq_hz, dc_voltage_v, dc_current_a, dc_power_w, efficiency_percent, temperature_c, daily_energy_wh, reactive_power_var, status, error_state, operating_mode, version, model, gateway_id`; bei zwei DC-Eingängen zusätzlich `dc_current_1_a, dc_current_2_a`
-- **Offline-Telemetrie**: Der Wechselrichter wird von der PV-Seite versorgt und ist nachts aus. Kommt `cfg::kInverterSilentAfterMs` (12 min) lang kein Paket, sendet das Gateway einmalig dieselbe Nachricht mit `online: false`, Leistung/Ströme/DC-Werte/Wirkungsgrad/Blindleistung `0`, `bus_voltage_v`, `ac_freq_hz` und `temperature_c` als `null` (HA: unknown), `operating_mode: "Offline"` und dem **unveränderten** `daily_energy_wh` (kein Reset der `total_increasing`-Statistik). Das nächste Paket setzt den Zustand zurück. Die Wiederholung nach Discovery sendet nach Ablauf des Timeouts ebenfalls die Offline-Variante statt veralteter Werte.
+- **Offline-Telemetrie**: Der Wechselrichter wird von der PV-Seite versorgt und ist nachts aus. Kommt `cfg::kInverterSilentAfterMs` (12 min) lang kein Paket, sendet das Gateway einmalig dieselbe Nachricht mit `online: false`, Leistung/Ströme/DC-Werte/Wirkungsgrad/Blindleistung `0`, `bus_voltage_v`, `ac_freq_hz`, `temperature_c` und `operating_mode` als `null` (HA: unknown, Kacheln werden grau) und dem **unveränderten** `daily_energy_wh` (kein Reset der `total_increasing`-Statistik). Das nächste Paket setzt den Zustand zurück. Die Wiederholung nach Discovery sendet nach Ablauf des Timeouts ebenfalls die Offline-Variante statt veralteter Werte.
 - **Debug**: Rohpaket als Hex auf `nep/raw/<serial>`, bei ungültigen Paketen auf `nep/raw/invalid`
 - **Discovery** (retained) auf `homeassistant/sensor/nep_<serial>/<id>/config`:
   - Senden beim ersten gültigen Paket einer Seriennummer, nach jedem MQTT-Reconnect und wenn auf `homeassistant/status` die Nachricht `online` kommt (abonnieren)
@@ -178,7 +178,7 @@ Ergänze Negativtests: falsche Prüfsumme, zu kurzes Paket, falsche Signatur.
   Zusätzlich ein `binary_sensor` auf `homeassistant/binary_sensor/nep_<serial>/online/config`: Name `Inverter Online`, `device_class: connectivity`, `entity_category: diagnostic`, `value_template: "{{ 'ON' if value_json.online else 'OFF' }}"`, `unique_id: nep_<serial>_online`.
 
   - `options` für error_state: `["OK","Grid Loss / Islanding","Anti-Islanding Reconnection Sync Timer","Unknown Error"]`
-  - `options` für operating_mode: `["Deep Sleep","Awake Standby","Active Standby","Generating","Unknown State","Offline"]` (`Offline` setzt nur das Gateway, nie der Parser)
+  - `options` für operating_mode: `["Deep Sleep","Awake Standby","Active Standby","Generating","Unknown State"]`
 - Ist MQTT gerade nicht verbunden, trotzdem per HTTP antworten. Nur den letzten Messwert puffern und nach dem Reconnect senden.
 
 ### Robustheit

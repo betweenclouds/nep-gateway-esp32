@@ -380,17 +380,20 @@ die letzte Leistung anzeigt, meldet das Gateway nach 12 Minuten ohne Paket
 |---|---|
 | `Inverter Online` (Binärsensor) | aus |
 | Leistung, DC-Ströme, DC-Spannung, DC-Leistung, Wirkungsgrad, Blindleistung | 0 |
-| Busspannung, Netzfrequenz, Temperatur | unbekannt |
+| Busspannung, Netzfrequenz, Temperatur, `Operating Mode` | unbekannt (Kacheln im Dashboard werden grau) |
 | `Daily Energy` | bleibt auf dem letzten Wert (kein Reset der Statistik) |
-| `Operating Mode` | `Offline` |
 
-**AC kurz ziehen** (etwa um die Steckdose umzustecken) ist tagsüber
-unkritisch: Der Wechselrichter bleibt im Gateway-AP, öffnet keinen
-`MI-...`-Hotspot und schickt weiter im 5-Minuten-Takt; die Einstellungen
-bleiben in jedem Fall erhalten (am 19.12.2026 mit dem BDM-600 geprüft). Nur
-wenn er morgens mit DC hochfährt, ohne dass AC anliegt, startet er im
-Konfigurationsmodus und meldet sich erst nach dem Einstecken von AC mit
-etwa 20 Minuten Verzögerung.
+**AC kurz ziehen** (etwa um die Steckdose umzustecken) kostet tagsüber rund
+20 Minuten Daten, mehr nicht. Beobachtet am 19.12.2026 mit dem BDM-600, AC
+war nur wenige Sekunden weg: Der Wechselrichter sendete zunächst weiter,
+verliess etwa 6 Minuten später den Gateway-AP und öffnete seinen
+Konfigurations-Hotspot `MI-...`, obwohl AC längst wieder anlag. Nach weiteren
+15 Minuten kam er von selbst zurück und sendete wieder, der Tageszähler lief
+dabei weiter. Das Gateway meldete HA dazwischen planmässig „offline“. Die
+gespeicherten WLAN-Einstellungen bleiben in jedem Fall erhalten; nichts
+anfassen, nicht mit dem Hotspot verbinden, einfach warten. Abends nach
+Sonnenuntergang ist Umstecken folgenlos, weil der Wechselrichter dann ohnehin
+aus ist.
 
 Mit dem ersten Paket am Morgen ist alles wieder live. Der Tageszähler des
 Wechselrichters beginnt dann von vorn, was HA als neuen Tag erkennt. Die

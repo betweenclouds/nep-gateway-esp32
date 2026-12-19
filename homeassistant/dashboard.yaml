@@ -85,31 +85,13 @@ views:
             icon: mdi:sigma
             color: amber
 
-          # A tile has one fixed colour, so the operating mode gets two
-          # conditional tiles: green in normal operation, red while Offline.
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.nep_bdm_30ca0390_operating_mode
-                state_not: Offline
-            card:
-              type: tile
-              entity: sensor.nep_bdm_30ca0390_operating_mode
-              name: Betriebsart
-              icon: mdi:state-machine
-              color: green
-
-          - type: conditional
-            conditions:
-              - condition: state
-                entity: sensor.nep_bdm_30ca0390_operating_mode
-                state: Offline
-            card:
-              type: tile
-              entity: sensor.nep_bdm_30ca0390_operating_mode
-              name: Betriebsart
-              icon: mdi:power-plug-off
-              color: red
+          # While the inverter is offline the gateway sends null for the
+          # operating mode, so this tile greys out like the temperature.
+          - type: tile
+            entity: sensor.nep_bdm_30ca0390_operating_mode
+            name: Betriebsart
+            icon: mdi:state-machine
+            color: green
 
           - type: tile
             entity: sensor.nep_bdm_30ca0390_dc_current_input_1
