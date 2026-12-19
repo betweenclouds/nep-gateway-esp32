@@ -384,6 +384,14 @@ die letzte Leistung anzeigt, meldet das Gateway nach 12 Minuten ohne Paket
 | `Daily Energy` | bleibt auf dem letzten Wert (kein Reset der Statistik) |
 | `Operating Mode` | `Offline` |
 
+**AC kurz ziehen** (etwa um die Steckdose umzustecken) ist tagsüber
+unkritisch: Der Wechselrichter bleibt im Gateway-AP, öffnet keinen
+`MI-...`-Hotspot und schickt weiter im 5-Minuten-Takt; die Einstellungen
+bleiben in jedem Fall erhalten (am 19.12.2026 mit dem BDM-600 geprüft). Nur
+wenn er morgens mit DC hochfährt, ohne dass AC anliegt, startet er im
+Konfigurationsmodus und meldet sich erst nach dem Einstecken von AC mit
+etwa 20 Minuten Verzögerung.
+
 Mit dem ersten Paket am Morgen ist alles wieder live. Der Tageszähler des
 Wechselrichters beginnt dann von vorn, was HA als neuen Tag erkennt. Die
 Wartezeit steht in `include/config.h` (`kInverterSilentAfterMs`). Im Log
